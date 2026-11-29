@@ -10,8 +10,14 @@
   #aviso{position:fixed;top:10px;left:10px;right:130px;color:#fff;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
   #base{position:fixed;left:24px;bottom:32px;width:120px;height:120px;border-radius:50%;background:#0004;border:2px solid #fff8}
   #bola{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fffc}
-  #correr{position:fixed;right:calc(28px + env(safe-area-inset-right));bottom:40px;width:90px;height:90px;border-radius:50%;border:2px solid #fff8;background:#8e2f24;color:#fff;font-size:16px;touch-action:none}
+  #correr{position:fixed;right:calc(28px + env(safe-area-inset-right));bottom:140px;width:76px;height:76px;border-radius:50%;border:2px solid #fff8;background:#8e2f24;color:#fff;font-size:16px;touch-action:none}
   #correr.ligado{background:#e08a1e}
+  #atacar{position:fixed;right:calc(24px + env(safe-area-inset-right));bottom:28px;width:100px;height:100px;border-radius:50%;border:3px solid #fff;background:#b3261e;color:#fff;font-size:18px;touch-action:none}
+  #vida{position:fixed;top:36px;left:50%;transform:translateX(-50%);width:220px;color:#fff;text-align:center;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
+  #vida div{height:12px;background:#0008;border:1px solid #fff;border-radius:6px;overflow:hidden}
+  #barra{display:block;height:100%;width:100%;background:#e53935;transition:width .2s}
+  .dano{position:fixed;color:#ffe14d;font-size:28px;font-weight:bold;text-shadow:0 2px 4px #000;pointer-events:none;transform:translate(-50%,-50%);animation:sobe .8s forwards}
+  @keyframes sobe{to{margin-top:-60px;opacity:0}}
   #cheia{position:fixed;top:10px;right:10px;padding:10px 14px;border:0;border-radius:8px;background:#0008;color:#fff}
   #base{left:calc(24px + env(safe-area-inset-left))}
   #girar{display:none;position:fixed;inset:0;background:#1b2a1d;color:#fff;font-size:22px;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:10}
@@ -28,6 +34,8 @@
 <div id="aviso">Carregando...</div>
 <div id="base"><div id="bola"></div></div>
 <button id="correr">Correr</button>
+<button id="atacar">Atacar</button>
+<div id="vida"><span id="vidaTexto">Boneco: 100 / 100</span><div><i id="barra"></i></div></div>
 <button id="cheia">Tela cheia</button>
 <div id="girar">Deite o celular para jogar</div>
 
@@ -276,6 +284,22 @@ function criarEsqueleto(p, malha){
     coluna.rotation.z = Math.sin(passo)*mistura(0.07,0.12,c)*m;
     raiz.position.z = (Math.abs(Math.cos(passo)) - 0.5) * mistura(0.03,0.07,c) * m;
   };
+  // golpes: 0 = soco direito, 1 = soco esquerdo, 2 = chute. t vai de 0 a 1
+  p.golpear = (n, t) => {
+    const k = Math.sin(Math.PI*t), forte = Math.pow(k,3);
+    const ir = (osso, eixo, valor, q=Math.min(1,k*1.6)) =>
+      osso.rotation[eixo] = THREE.MathUtils.lerp(osso.rotation[eixo], valor, q);
+    const [a,b] = n===1 ? [lados[1],lados[0]] : [lados[0],lados[1]];
+    ir(b.braco,'x',-0.5); ir(b.antebraco,'x',-1.8); // braço de defesa
+    if(n<2){
+      ir(a.braco,'x',-0.3 - 1.15*forte); ir(a.braco,'y',0.25*a.s);
+      ir(a.antebraco,'x',-1.9*(1-forte) - 0.05);
+      ir(coluna,'z',-0.45*a.s*forte); ir(coluna,'x',0.15);
+    } else {
+      ir(a.coxa,'x',-1.5*k); ir(a.canela,'x',1.5*(1-forte)*k);
+      ir(a.braco,'x',0.5); ir(coluna,'x',-0.25*k);
+    }
+  };
   const pele = new THREE.SkinnedMesh(geo, malha.material);
   pele.position.copy(malha.position); pele.quaternion.copy(malha.quaternion);
   pele.scale.copy(malha.scale); pele.frustumCulled = false;
@@ -369,6 +393,67 @@ function distanciaLivre(alvo){
   return 7;
 }
 
+// ===== BONECO DE TESTE =====
+const boneco_teste = new THREE.Group(); boneco_teste.position.set(0,0,3); cena.add(boneco_teste);
+const corpoAlvo = new THREE.Group(); boneco_teste.add(corpoAlvo);
+peca(cilindro(0.15,0.2,1.2), 0x6b4a2a, 0,0.6,0, corpoAlvo);
+const tronco = peca(cilindro(0.42,0.36,1), 0xc9a45c, 0,1.55,0, corpoAlvo);
+peca(new THREE.SphereGeometry(0.3,12,10), 0xd8bd7d, 0,2.35,0, corpoAlvo);
+peca(caixa(1.4,0.16,0.16), 0x6b4a2a, 0,1.8,0, corpoAlvo);
+peca(new THREE.TorusGeometry(0.2,0.05,8,16), 0xb3261e, 0,1.55,0.42, corpoAlvo);
+const barreiraAlvo = {x:0, z:3, l:0.75, p:0.75, h:0}; paredes.push(barreiraAlvo);
+let vidaAlvo = 100, tremor = 0, caido = 0;
+function mostrarVida(){
+  document.getElementById('vidaTexto').textContent = 'Boneco: '+vidaAlvo+' / 100';
+  document.getElementById('barra').style.width = vidaAlvo+'%';
+}
+function acertar(dano){
+  vidaAlvo = Math.max(0, vidaAlvo-dano); tremor = 0.3; mostrarVida();
+  tronco.material.emissive.set(0x882200);
+  const p = boneco_teste.position.clone().setY(2.6).project(camera);
+  const n = document.createElement('div'); n.className = 'dano'; n.textContent = '-'+dano;
+  n.style.left = (p.x+1)/2*innerWidth+'px'; n.style.top = (1-p.y)/2*innerHeight+'px';
+  document.body.appendChild(n); setTimeout(() => n.remove(), 800);
+  if(vidaAlvo===0) caido = 3; // volta depois de 3 segundos
+}
+
+// ===== GOLPES =====
+let golpe = null, proximo = false, combo = 0, folga = 0;
+const dano = [10,10,20], duracao = [0.36,0.36,0.55];
+function distanciaAlvo(){
+  return Math.hypot(boneco_teste.position.x-yuto.position.x, boneco_teste.position.z-yuto.position.z);
+}
+function atacar(){
+  if(golpe){ proximo = true; return; }
+  if(travado){ travado=false; if(dedo===null) soltar(); }
+  golpe = {n:combo, t:0, acertou:false};
+  if(vidaAlvo>0 && distanciaAlvo()<3) // mira no boneco quando está perto
+    yuto.rotation.y = Math.atan2(boneco_teste.position.x-yuto.position.x, boneco_teste.position.z-yuto.position.z);
+}
+document.getElementById('atacar').onpointerdown = atacar;
+addEventListener('keydown', e => { if(e.key.toLowerCase()==='j' && !e.repeat) atacar(); });
+function atualizarLuta(dt){
+  if(golpe){
+    golpe.t += dt/duracao[golpe.n];
+    if(!golpe.acertou && golpe.t>=0.5){
+      golpe.acertou = true;
+      const dx = boneco_teste.position.x-yuto.position.x, dz = boneco_teste.position.z-yuto.position.z;
+      const frente = (dx*Math.sin(yuto.rotation.y) + dz*Math.cos(yuto.rotation.y)) / (Math.hypot(dx,dz)||1);
+      if(vidaAlvo>0 && distanciaAlvo()<2.2 && frente>0.5) acertar(dano[golpe.n]);
+    }
+    if(yuto.golpear) yuto.golpear(golpe.n, Math.min(golpe.t,1));
+    if(golpe.t>=1){
+      combo = (golpe.n+1)%3; folga = 0.8; golpe = null;
+      if(proximo){ proximo = false; atacar(); }
+    }
+  } else if((folga -= dt)<0) combo = 0;
+  tremor = Math.max(0, tremor-dt);
+  if(tremor===0) tronco.material.emissive.set(0x000000);
+  corpoAlvo.rotation.z = Math.sin(tremor*45)*tremor*0.5;
+  corpoAlvo.rotation.x += ((caido>0 ? -1.45 : 0) - corpoAlvo.rotation.x) * Math.min(1,dt*8);
+  if(caido>0 && (caido-=dt)<=0){ vidaAlvo = 100; mostrarVida(); }
+}
+
 // ===== LOOP DO JOGO =====
 const relogio = new THREE.Clock();
 let passo = 0, mov = 0, cor = 0;
@@ -377,7 +462,7 @@ tela.setAnimationLoop(() => {
   let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
   let z = jz + ((teclas.s||teclas.arrowdown)?1:0) - ((teclas.w||teclas.arrowup)?1:0);
   const d = Math.hypot(x,z); if(d>1){x/=d; z/=d;}
-  const andando = d>0.1;
+  const andando = d>0.1 && !golpe;
   segurando = (dedo!==null && jz<-0.85 && Math.abs(jx)<0.45) ? segurando+dt : 0;
   if(segurando>1) travado = true;
   const correndo = andando && (travado || corridaLigada);
@@ -399,8 +484,9 @@ tela.setAnimationLoop(() => {
   mov += ((andando?1:0) - mov) * Math.min(1, dt*10);
   cor += ((correndo?1:0) - cor) * Math.min(1, dt*6);
   if(yuto.animar) yuto.animar(passo, mov, cor, relogio.elapsedTime);
+  atualizarLuta(dt);
   const alvo = ativo.position;
-  if(virar && !andando) virarPara(ativo, giro+Math.PI, 0.3);
+  if(virar && !andando && !golpe) virarPara(ativo, giro+Math.PI, 0.3);
   if(dedoCam===null) virar = false;
   const d3 = distanciaLivre(alvo), plano = Math.cos(altura)*d3;
   camera.position.set(alvo.x + Math.sin(giro)*plano, 1.8 + Math.sin(altura)*d3, alvo.z + Math.cos(giro)*plano);
