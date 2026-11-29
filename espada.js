@@ -52,17 +52,36 @@ export function criarEspada({cena, yuto, Som}){
       if(t>=1.35 && u>=1){ plano.constant = 1e4; }
       if(t>=1.75){ S.estado = 'armada'; S.t = 0; plano.constant = 1e4; portal.visible = false; Som.sacar(); S.pitch = 0; }
     } else if(S.estado==='armada' || S.estado==='dissolvendo'){
-      // espada na mão: acompanha a mão e faz os cortes do combo
-      let pt = 1.0, yw = 0, avanco = 0;
-      if(golpe){ const s = lim(golpe.t), e = suave(s);
-        if(golpe.n===2){ pt = .15; avanco = .45*Math.sin(Math.PI*s); }
-        else { pt = 1.35 - 2.1*e; yw = (golpe.n===0 ? .7 : -.7) * (1-e); } }
-      const a = 1-Math.exp(-26*dt); S.pitch += (pt-S.pitch)*a; S.yaw += (yw-S.yaw)*a;
-      const ang = r + S.yaw; dir.set(Math.sin(ang)*Math.cos(S.pitch), Math.sin(S.pitch), Math.cos(ang)*Math.cos(S.pitch));
-      espada.position.copy(mao).addScaledVector(f, avanco); espada.quaternion.setFromUnitVectors(z, dir);
-      if(S.estado==='armada') pose = golpe ? 0 : Math.max(0, 1-S.t*2.5), S.t += dt;
-      else { S.t += dt; const k = lim(S.t/.45); mLam.opacity = 1-k; mAura.opacity = .32*(1-k); espada.scale.setScalar(1+k*.15);
-        if(k>=1){ S.estado = 'guardada'; espada.visible = false; mLam.opacity = 1; mAura.opacity = .32; espada.scale.setScalar(1); } }
+      // espada na mão: cortes com arco mais amplo e resposta mais rápida
+      let pt = 0.95, yw = 0, avanco = 0;
+      if(golpe){
+        const s = lim(golpe.t), e = suave(s);
+        if(golpe.n===2){                          // estocada
+          pt = 0.08 + 0.22*Math.sin(Math.PI*s);
+          avanco = 0.58 * Math.sin(Math.PI * s);
+        } else if(golpe.n===0){                    // corte direito
+          pt = 1.18 - 1.6*e;
+          yw =  1.0 * (1 - e*0.8);
+          avanco = 0.2 * Math.sin(Math.PI * s);
+        } else {                                  // corte esquerdo
+          pt = 1.18 - 1.6*e;
+          yw = -1.0 * (1 - e*0.8);
+          avanco = 0.2 * Math.sin(Math.PI * s);
+        }
+      }
+      const a = 1 - Math.exp(-34 * dt);            // resposta mais rápida
+      S.pitch += (pt - S.pitch) * a;
+      S.yaw   += (yw - S.yaw) * a;
+      const ang = r + S.yaw;
+      dir.set(Math.sin(ang)*Math.cos(S.pitch), Math.sin(S.pitch), Math.cos(ang)*Math.cos(S.pitch));
+      espada.position.copy(mao).addScaledVector(f, avanco);
+      espada.quaternion.setFromUnitVectors(z, dir);
+      if(S.estado==='armada') pose = golpe ? 0 : Math.max(0, 1 - S.t*2.8), S.t += dt;
+      else {
+        S.t += dt; const k = lim(S.t / 0.38);
+        mLam.opacity = 1 - k; mAura.opacity = .32*(1-k); espada.scale.setScalar(1 + k*.18);
+        if(k>=1){ S.estado = 'guardada'; espada.visible = false; mLam.opacity = 1; mAura.opacity = .32; espada.scale.setScalar(1); }
+      }
     }
     if(pose>0 && yuto.posarInvocar) yuto.posarInvocar(pose);
   }
