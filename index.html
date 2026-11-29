@@ -10,6 +10,8 @@
   #aviso{position:fixed;top:10px;left:10px;right:130px;color:#fff;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
   #base{position:fixed;left:24px;bottom:32px;width:120px;height:120px;border-radius:50%;background:#0004;border:2px solid #fff8}
   #bola{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fffc}
+  #correr{position:fixed;right:calc(28px + env(safe-area-inset-right));bottom:40px;width:90px;height:90px;border-radius:50%;border:2px solid #fff8;background:#8e2f24;color:#fff;font-size:16px;touch-action:none}
+  #correr.ligado{background:#e08a1e}
   #cheia{position:fixed;top:10px;right:10px;padding:10px 14px;border:0;border-radius:8px;background:#0008;color:#fff}
   #base{left:calc(24px + env(safe-area-inset-left))}
   #girar{display:none;position:fixed;inset:0;background:#1b2a1d;color:#fff;font-size:22px;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:10}
@@ -25,6 +27,7 @@
 <body>
 <div id="aviso">Carregando...</div>
 <div id="base"><div id="bola"></div></div>
+<button id="correr">Correr</button>
 <button id="cheia">Tela cheia</button>
 <div id="girar">Deite o celular para jogar</div>
 
@@ -166,13 +169,19 @@ function usarModelo(p, m){
   p.corpo.visible = false;
   p.add(molde);
 }
-// Cria um esqueleto simples: duas pernas e dois braços
+// Esqueleto: coluna, quadris, joelhos, ombros e cotovelos
 function criarEsqueleto(p, malha){
   const geo = malha.geometry, pos = geo.attributes.position;
-  const raiz = new THREE.Bone();
-  // ordem: perna esquerda, perna direita, braço direito, braço esquerdo
-  const juntas = [[-0.1,0,0], [0.1,0,0], [0.19,0,0.5], [-0.19,0,0.5]].map(j => {
-    const osso = new THREE.Bone(); osso.position.set(...j); raiz.add(osso); return osso;
+  function novoOsso(pai, x, y, z){
+    const o = new THREE.Bone(); o.position.set(x,y,z); if(pai) pai.add(o); return o;
+  }
+  const raiz = novoOsso(null,0,0,0), coluna = novoOsso(raiz,0,0,0.05);
+  const ossos = [raiz, coluna];
+  const lados = [-1,1].map(s => {
+    const coxa = novoOsso(raiz, 0.1*s,0,0),        canela = novoOsso(coxa, 0.02*s,0,-0.5);
+    const braco = novoOsso(coluna, 0.19*s,0,0.45), antebraco = novoOsso(braco, 0.08*s,0,-0.25);
+    const n = ossos.length; ossos.push(coxa,canela,braco,antebraco);
+    return {s, coxa, canela, braco, antebraco, n};
   });
   const suave = THREE.MathUtils.smoothstep;
   // onde começa o braço (distância do centro) em cada altura
@@ -184,28 +193,49 @@ function criarEsqueleto(p, malha){
     }
     return 0.19;
   }
+  // para cada ponto do modelo, define quais ossos puxam ele
   const indices = [], pesos = [];
   for(let i=0;i<pos.count;i++){
-    const x = pos.getX(i), z = pos.getZ(i);
-    let osso = 0, peso = 0;
-    const braco = suave(Math.abs(x) - limite(z), -0.01, 0.025) * (1 - suave(z, 0.46, 0.58)) * suave(z, -0.22, -0.16);
-    if(braco>0){ osso = x>0 ? 3 : 4; peso = braco; }
-    else if(z<0.05){
-      osso = x>0 ? 2 : 1;
-      peso = (1 - suave(z, -0.25, 0.05)) * suave(Math.abs(x), 0, 0.03);
+    const x = pos.getX(i), z = pos.getZ(i), n = lados[x>0 ? 1 : 0].n;
+    const braco = suave(Math.abs(x) - limite(z), -0.01, 0.025)
+                * (1 - suave(z, 0.46, 0.58)) * suave(z, -0.22, -0.16);
+    if(braco>0){
+      const baixo = 1 - suave(z, 0.21, 0.30); // cotovelo
+      indices.push(n+2, n+3, 1, 0); pesos.push(braco*(1-baixo), braco*baixo, 1-braco, 0);
+    } else if(z<0.05){
+      const perna = (1 - suave(z, -0.2, 0.05)) * suave(Math.abs(x), 0, 0.03);
+      const baixo = 1 - suave(z, -0.56, -0.44); // joelho
+      indices.push(n, n+1, 0, 0); pesos.push(perna*(1-baixo), perna*baixo, 1-perna, 0);
+    } else {
+      const tronco = suave(z, 0.05, 0.22);
+      indices.push(1, 0, 0, 0); pesos.push(tronco, 1-tronco, 0, 0);
     }
-    indices.push(osso,0,0,0); pesos.push(peso,1-peso,0,0);
   }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices,4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(pesos,4));
+
+  // m = quanto está se movendo, c = quanto está correndo (de 0 a 1)
+  p.animar = (passo, m, c, tempo) => {
+    const mistura = THREE.MathUtils.lerp;
+    for(const l of lados){
+      const f = passo + (l.s>0 ? Math.PI : 0), seno = Math.sin(f);
+      l.coxa.rotation.x = (-seno*mistura(0.5,0.9,c) - 0.15*c) * m;
+      l.canela.rotation.x = (Math.max(0,Math.cos(f))*mistura(0.9,1.6,c) + 0.08 + 0.2*c) * m;
+      l.braco.rotation.x = seno*mistura(0.4,0.85,c) * m;
+      l.braco.rotation.y = 0.1*l.s;
+      l.antebraco.rotation.x = -(0.12 + (mistura(0.2,1.3,c) + Math.max(0,-seno)*0.35) * m);
+    }
+    coluna.rotation.x = mistura(0.05,0.25,c)*m + Math.sin(tempo*2)*0.015*(1-m);
+    coluna.rotation.z = Math.sin(passo)*mistura(0.07,0.12,c)*m;
+    raiz.position.z = (Math.abs(Math.cos(passo)) - 0.5) * mistura(0.03,0.07,c) * m;
+  };
   const pele = new THREE.SkinnedMesh(geo, malha.material);
   pele.position.copy(malha.position); pele.quaternion.copy(malha.quaternion);
   pele.scale.copy(malha.scale); pele.frustumCulled = false;
   pele.add(raiz);
   malha.parent.add(pele); malha.parent.remove(malha);
   pele.updateMatrixWorld(true);
-  pele.bind(new THREE.Skeleton([raiz, ...juntas]));
-  p.partes = juntas;
+  pele.bind(new THREE.Skeleton(ossos));
 }
 // Yuto: yuto.fbx + yuto.jpg
 const textura = new THREE.TextureLoader().load('yuto.jpg');
@@ -233,11 +263,25 @@ function mover(e){
   const r = base.getBoundingClientRect();
   let x=(e.clientX-r.left-60)/50, z=(e.clientY-r.top-60)/50;
   const d=Math.hypot(x,z); if(d>1){x/=d; z/=d;}
+  if(travado && z>-0.5) travado=false;
   jx=x; jz=z; bola.style.transform=`translate(${x*35}px,${z*35}px)`;
 }
-base.onpointerdown = e => { dedo=e.pointerId; base.setPointerCapture(dedo); mover(e); };
+base.onpointerdown = e => { travado=false; segurando=0; dedo=e.pointerId; base.setPointerCapture(dedo); mover(e); };
 base.onpointermove = mover;
-base.onpointerup = base.onpointercancel = () => { dedo=null; jx=jz=0; bola.style.transform=''; };
+function soltar(){
+  dedo=null; segurando=0;
+  if(travado){ jx=0; jz=-1; bola.style.transform='translate(0,-35px)'; }
+  else { jx=jz=0; bola.style.transform=''; }
+}
+base.onpointerup = soltar;
+base.onpointercancel = () => { travado=false; soltar(); };
+// corrida: botão liga/desliga, ou segure o círculo para frente por 1 segundo
+let corridaLigada = false, travado = false, segurando = 0;
+const botaoCorrer = document.getElementById('correr');
+botaoCorrer.onpointerdown = () => {
+  if(travado){ travado=false; corridaLigada=false; soltar(); }
+  else corridaLigada = !corridaLigada;
+};
 
 // ===== TELA CHEIA E DEITADA =====
 document.getElementById('cheia').onclick = async () => {
@@ -280,27 +324,34 @@ function distanciaLivre(alvo){
 
 // ===== LOOP DO JOGO =====
 const relogio = new THREE.Clock();
-let passo = 0;
+let passo = 0, mov = 0, cor = 0;
 tela.setAnimationLoop(() => {
   const dt = Math.min(relogio.getDelta(), 0.05);
   let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
   let z = jz + ((teclas.s||teclas.arrowdown)?1:0) - ((teclas.w||teclas.arrowup)?1:0);
   const d = Math.hypot(x,z); if(d>1){x/=d; z/=d;}
   const andando = d>0.1;
+  segurando = (dedo!==null && jz<-0.85 && Math.abs(jx)<0.45) ? segurando+dt : 0;
+  if(segurando>1) travado = true;
+  const correndo = andando && (travado || corridaLigada);
+  const vel = correndo ? 8 : 3.5;
+  botaoCorrer.classList.toggle('ligado', travado || corridaLigada);
+  bola.style.background = travado ? '#e08a1e' : '#fffc';
   if(andando){
     const livre = (nx,nz) => Math.abs(nx)<36 && Math.abs(nz)<36 &&
       !paredes.some(w => Math.abs(nx-w.x)<w.l && Math.abs(nz-w.z)<w.p);
     // o movimento segue a direção da câmera
     const mx = x*Math.cos(giro) + z*Math.sin(giro);
     const mz = -x*Math.sin(giro) + z*Math.cos(giro);
-    const nx = ativo.position.x + mx*6*dt, nz = ativo.position.z + mz*6*dt;
+    const nx = ativo.position.x + mx*vel*dt, nz = ativo.position.z + mz*vel*dt;
     if(livre(nx, ativo.position.z)) ativo.position.x = nx;
     if(livre(ativo.position.x, nz)) ativo.position.z = nz;
     virarPara(ativo, Math.atan2(mx,mz), 0.25);
-    passo += dt*10;
+    passo += dt*(correndo ? 12 : 7.5);
   }
-  const balanco = andando ? Math.sin(passo)*0.6 : 0;
-  yuto.partes.forEach((parte,i) => parte.rotation.x = (i%3===0 ? balanco : -balanco));
+  mov += ((andando?1:0) - mov) * Math.min(1, dt*10);
+  cor += ((correndo?1:0) - cor) * Math.min(1, dt*6);
+  if(yuto.animar) yuto.animar(passo, mov, cor, relogio.elapsedTime);
   const alvo = ativo.position;
   if(virar && !andando) virarPara(ativo, giro+Math.PI, 0.3);
   if(dedoCam===null) virar = false;
