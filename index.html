@@ -26,6 +26,7 @@
 
 <script type="module">
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
 const cena = new THREE.Scene();
@@ -53,47 +54,73 @@ const cilindro = (r1,r2,a,n=8) => new THREE.CylinderGeometry(r1,r2,a,n);
 peca(caixa(80,1,80), 0x5f8f45, 0,-0.5,0);
 peca(caixa(4,0.05,50), 0xc2a878, 0,0.02,0);
 
-// ===== CONSTRUÇÕES =====
+// ===== CENÁRIO (modelos 3D) =====
 const paredes = []; // lugares que o personagem não atravessa
-function casa(x,z,l,p){
-  peca(caixa(l+1,0.4,p+1), 0x6b4a32, x,0.2,z);
-  peca(caixa(l,2.6,p), 0xeadfc4, x,1.7,z);
-  for(const dx of [-l/2,0,l/2]) for(const dz of [-p/2,p/2])
-    peca(caixa(0.22,2.6,0.22), 0x4a2f1f, x+dx,1.7,z+dz);
-  const telhado = peca(new THREE.ConeGeometry(0.85,1.8,4), 0x34383f, x,3.9,z);
-  telhado.geometry.rotateY(Math.PI/4);
-  telhado.scale.set(l,1,p);
-  paredes.push({x,z,l:l/2+0.6,p:p/2+0.6});
+const carregador = new GLTFLoader();
+const sorte = (a,b) => a + Math.random()*(b-a);
+// por(nome, lista de [x, z, giro em graus], tamanho, barreira)
+// barreira: 1 = objeto inteiro, 0 = sem barreira, 2 = só o tronco
+function por(nome, lugares, tam=1.2, barreira=1){
+  carregador.load(nome+'.glb', arq => {
+    for(const [x,z,giro=0] of lugares){
+      const o = arq.scene.clone();
+      o.scale.setScalar(tam); o.rotation.y = giro*Math.PI/180;
+      o.position.set(x,0,z);
+      o.position.y = -new THREE.Box3().setFromObject(o).min.y;
+      cena.add(o);
+      if(!barreira) continue;
+      const c = new THREE.Box3().setFromObject(o);
+      paredes.push(barreira===2 ? {x,z,l:0.6,p:0.6} :
+        {x:(c.min.x+c.max.x)/2, z:(c.min.z+c.max.z)/2,
+         l:(c.max.x-c.min.x)/2+0.35, p:(c.max.z-c.min.z)/2+0.35});
+    }
+  }, undefined, () => console.warn('Falta o arquivo '+nome+'.glb'));
 }
-casa(-9,6,6,5);    // casa dos irmãos
-casa(10,9,5,4);
-casa(-10,-7,5,4);
-casa(10,-9,8,6);   // dojo
-
-// Portal vermelho na entrada
-peca(cilindro(0.25,0.3,4), 0xa52a1f, -2.5,2,18);
-peca(cilindro(0.25,0.3,4), 0xa52a1f,  2.5,2,18);
-peca(caixa(7,0.35,0.5), 0xa52a1f, 0,4.1,18);
-peca(caixa(5.8,0.25,0.35), 0xa52a1f, 0,3.3,18);
+// Santuário (fundo)
+por('shrine_hall', [[0,-25]], 2);
+por('shrine_hall', [[13,-9,-90]], 1.5); // dojo
+por('torii_gate', [[0,18]], 1.2, 0);
+por('torii_small', [[0,-15]], 1.5, 0);
+por('offering_box', [[0,-20]]);
+por('komainu', [[-3.5,-18],[3.5,-18]]);
+por('ema_rack', [[-6,-21]]);
+por('omikuji_rack', [[6,-15]]);
+por('purification_fountain', [[-5,-13]]);
+por('pagoda', [[17,-22]], 1.8);
+// Casas e vida na vila
+por('tea_house', [[-10,6,90],[-10,-7,90],[11,11,-90]], 1.6);
+por('stone_lantern', [[-3,12],[3,12],[-3,2],[3,2],[-3,-8],[3,-8]], 1);
+por('wooden_well', [[-5,-1]]);
+por('wooden_bench', [[5,7,-90]]);
+por('paper_umbrella', [[5,9]], 1.2, 2);
+por('hanging_lantern', [[-4,15]], 1.2, 2);
+por('bonsai', [[-5,10]], 1);
+por('taiko_drum', [[7,-6]]);
+// Jardins
+por('koi_pond', [[9,2]], 1.4);
+por('wooden_bridge', [[17,2]], 1.2, 0);
+por('zen_sand_garden', [[-10,-17]], 1.8);
+por('stone_steps', [[-16,-23]], 1.2);
+por('shimenawa_rock', [[-6,-27]]);
+por('garden_rock_set', [[14,6]]);
+por('moss_boulder', [[-15,0]]);
+por('bamboo_fence', [[6,19],[10.1,19],[14.2,19],[-6,19],[-10.1,19],[-14.2,19]], 1.2);
+por('cherry_tree', [[-6,14],[7,15],[-15,14],[16,15]], 1.4, 2);
+por('maple_tree', [[-16,-13],[18,-3],[8,-27]], 1.4, 2);
+// Bambuzal e floresta
+por('bamboo_cluster', Array.from({length:70}, () => [sorte(-32,-19), sorte(-28,28), sorte(0,360)]), 1.4, 2);
+const mata = [];
+while(mata.length<70){
+  const x=sorte(-36,36), z=sorte(-36,36);
+  if(x<23 && Math.abs(z)<30) continue;
+  mata.push([x,z,sorte(0,360)]);
+}
+por('pine_tree_japanese', mata, 1.7, 2);
 
 // Bonecos de treino
 for(const x of [4,6,8]){
   peca(cilindro(0.2,0.2,1.8), 0x8a6239, x,0.9,-3);
   peca(caixa(1.1,0.15,0.15), 0x8a6239, x,1.3,-3);
-}
-
-// ===== BAMBUZAL (esquerda) E FLORESTA (volta) =====
-const sorte = (a,b) => a + Math.random()*(b-a);
-for(let i=0;i<180;i++){
-  const x=sorte(-32,-18), z=sorte(-28,28), a=sorte(4,8);
-  peca(cilindro(0.1,0.12,a,6), 0x7fae3a, x,a/2,z);
-  peca(new THREE.ConeGeometry(0.6,1.2,5), 0x4f8a2e, x,a,z);
-}
-for(let i=0;i<140;i++){
-  let x=sorte(-38,38), z=sorte(-38,38);
-  if(x<22 && Math.abs(z)<28) continue;
-  peca(cilindro(0.25,0.35,2,6), 0x5a3b24, x,1,z);
-  peca(new THREE.ConeGeometry(1.6,4,7), 0x2f6136, x,3.8,z);
 }
 
 // ===== PERSONAGENS (bonecos provisórios) =====
