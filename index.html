@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>A Vila de Yuto e Ryzen</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:sans-serif;touch-action:none;user-select:none}
+  canvas{display:block}
+  #aviso{position:fixed;top:10px;left:10px;right:10px;color:#fff;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
+  #base{position:fixed;left:24px;bottom:32px;width:120px;height:120px;border-radius:50%;background:#0004;border:2px solid #fff8}
+  #bola{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fffc}
+  #trocar{position:fixed;right:24px;bottom:52px;width:84px;height:84px;border-radius:50%;border:0;background:#8e2f24;color:#fff;font-size:15px}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="aviso">Carregando...</div>
+<div id="base"><div id="bola"></div></div>
+<button id="trocar">Trocar</button>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const cena = new THREE.Scene();
+cena.background = new THREE.Color(0x9fc9e8);
+cena.fog = new THREE.Fog(0x9fc9e8, 35, 80);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 200);
+const tela = new THREE.WebGLRenderer({antialias:true});
+tela.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+tela.setSize(innerWidth, innerHeight);
+document.body.appendChild(tela.domElement);
+cena.add(new THREE.HemisphereLight(0xffffff, 0x4a5a30, 1.6));
+const sol = new THREE.DirectionalLight(0xfff0d0, 1.8);
+sol.position.set(10, 20, 8);
+cena.add(sol);
+
+const mat = cor => new THREE.MeshLambertMaterial({color:cor});
+function peca(geo, cor, x, y, z, pai=cena){
+  const m = new THREE.Mesh(geo, mat(cor));
+  m.position.set(x,y,z); pai.add(m); return m;
+}
+const caixa = (l,a,p) => new THREE.BoxGeometry(l,a,p);
+const cilindro = (r1,r2,a,n=8) => new THREE.CylinderGeometry(r1,r2,a,n);
+
+// ===== CHÃO E CAMINHO =====
+peca(caixa(80,1,80), 0x5f8f45, 0,-0.5,0);
+peca(caixa(4,0.05,50), 0xc2a878, 0,0.02,0);
+
+// ===== CONSTRUÇÕES =====
+const paredes = []; // lugares que o personagem não atravessa
+function casa(x,z,l,p){
+  peca(caixa(l+1,0.4,p+1), 0x6b4a32, x,0.2,z);
+  peca(caixa(l,2.6,p), 0xeadfc4, x,1.7,z);
+  for(const dx of [-l/2,0,l/2]) for(const dz of [-p/2,p/2])
+    peca(caixa(0.22,2.6,0.22), 0x4a2f1f, x+dx,1.7,z+dz);
+  const telhado = peca(new THREE.ConeGeometry(0.85,1.8,4), 0x34383f, x,3.9,z);
+  telhado.geometry.rotateY(Math.PI/4);
+  telhado.scale.set(l,1,p);
+  paredes.push({x,z,l:l/2+0.6,p:p/2+0.6});
+}
+casa(-9,6,6,5);    // casa dos irmãos
+casa(10,9,5,4);
+casa(-10,-7,5,4);
+casa(10,-9,8,6);   // dojo
+
+// Portal vermelho na entrada
+peca(cilindro(0.25,0.3,4), 0xa52a1f, -2.5,2,18);
+peca(cilindro(0.25,0.3,4), 0xa52a1f,  2.5,2,18);
+peca(caixa(7,0.35,0.5), 0xa52a1f, 0,4.1,18);
+peca(caixa(5.8,0.25,0.35), 0xa52a1f, 0,3.3,18);
+
+// Bonecos de treino
+for(const x of [4,6,8]){
+  peca(cilindro(0.2,0.2,1.8), 0x8a6239, x,0.9,-3);
+  peca(caixa(1.1,0.15,0.15), 0x8a6239, x,1.3,-3);
+}
+
+// ===== BAMBUZAL (esquerda) E FLORESTA (volta) =====
+const sorte = (a,b) => a + Math.random()*(b-a);
+for(let i=0;i<180;i++){
+  const x=sorte(-32,-18), z=sorte(-28,28), a=sorte(4,8);
+  peca(cilindro(0.1,0.12,a,6), 0x7fae3a, x,a/2,z);
+  peca(new THREE.ConeGeometry(0.6,1.2,5), 0x4f8a2e, x,a,z);
+}
+for(let i=0;i<140;i++){
+  let x=sorte(-38,38), z=sorte(-38,38);
+  if(x<22 && Math.abs(z)<28) continue;
+  peca(cilindro(0.25,0.35,2,6), 0x5a3b24, x,1,z);
+  peca(new THREE.ConeGeometry(1.6,4,7), 0x2f6136, x,3.8,z);
+}
+
+// ===== PERSONAGENS (bonecos provisórios) =====
+function boneco(cabelo, camisa, calca){
+  const g = new THREE.Group();
+  const corpo = new THREE.Group(); g.add(corpo);
+  peca(caixa(0.7,0.8,0.35), camisa, 0,1.3,0, corpo);
+  peca(new THREE.SphereGeometry(0.28,12,10), 0xe0a878, 0,2,0, corpo);
+  peca(new THREE.SphereGeometry(0.31,10,8,0,Math.PI*2,0,Math.PI/2), cabelo, 0,2.07,-0.03, corpo);
+  const membro = (x,y,cor,l,a) => {
+    const j = new THREE.Group(); j.position.set(x,y,0); corpo.add(j);
+    peca(caixa(l,a,l), cor, 0,-a/2,0, j); return j;
+  };
+  g.partes = [membro(-0.18,0.9,calca,0.28,0.9), membro(0.18,0.9,calca,0.28,0.9),
+              membro(0.47,1.65,0xe0a878,0.18,0.75), membro(-0.47,1.65,0xe0a878,0.18,0.75)];
+  g.corpo = corpo;
+  cena.add(g); return g;
+}
+const yuto  = boneco(0x151216, 0x1d1a1d, 0x26222a);
+const ryzen = boneco(0xe8c75a, 0xe0a878, 0x554840);
+peca(caixa(0.2,0.8,0.15), 0xe8c75a, 0,1.75,-0.32, ryzen.corpo); // rabo de cavalo
+yuto.position.set(-1,0,8); ryzen.position.set(1.5,0,8);
+yuto.nome='Yuto'; ryzen.nome='Ryzen';
+
+// Se existir yuto.glb ou ryzen.glb no GitHub, usa o modelo 3D de verdade
+for(const p of [yuto, ryzen]){
+  new GLTFLoader().load(p.nome.toLowerCase()+'.glb', arq => {
+    const m = arq.scene;
+    const caixaM = new THREE.Box3().setFromObject(m);
+    const escala = 2.3 / (caixaM.max.y - caixaM.min.y);
+    m.scale.setScalar(escala);
+    m.position.y = -caixaM.min.y * escala;
+    p.corpo.visible = false;
+    p.add(m);
+  }, undefined, () => {});
+}
+
+// ===== CONTROLES =====
+let ativo = yuto;
+const aviso = document.getElementById('aviso');
+function texto(){ aviso.textContent = 'Controlando: '+ativo.nome+'. Use o círculo ou as setas / WASD.'; }
+texto();
+const trocar = () => { ativo = ativo===yuto ? ryzen : yuto; texto(); };
+document.getElementById('trocar').onclick = trocar;
+const teclas = {};
+addEventListener('keydown', e => { teclas[e.key.toLowerCase()]=true; if(e.key.toLowerCase()==='t') trocar(); });
+addEventListener('keyup', e => teclas[e.key.toLowerCase()]=false);
+
+const base = document.getElementById('base'), bola = document.getElementById('bola');
+let jx=0, jz=0, dedo=null;
+function mover(e){
+  if(e.pointerId!==dedo) return;
+  const r = base.getBoundingClientRect();
+  let x=(e.clientX-r.left-60)/50, z=(e.clientY-r.top-60)/50;
+  const d=Math.hypot(x,z); if(d>1){x/=d; z/=d;}
+  jx=x; jz=z; bola.style.transform=`translate(${x*35}px,${z*35}px)`;
+}
+base.onpointerdown = e => { dedo=e.pointerId; base.setPointerCapture(dedo); mover(e); };
+base.onpointermove = mover;
+base.onpointerup = base.onpointercancel = () => { dedo=null; jx=jz=0; bola.style.transform=''; };
+
+// ===== LOOP DO JOGO =====
+const relogio = new THREE.Clock();
+let passo = 0;
+camera.position.set(-1,6,17);
+tela.setAnimationLoop(() => {
+  const dt = Math.min(relogio.getDelta(), 0.05);
+  let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
+  let z = jz + ((teclas.s||teclas.arrowdown)?1:0) - ((teclas.w||teclas.arrowup)?1:0);
+  const d = Math.hypot(x,z); if(d>1){x/=d; z/=d;}
+  const andando = d>0.1;
+  if(andando){
+    const livre = (nx,nz) => Math.abs(nx)<36 && Math.abs(nz)<36 &&
+      !paredes.some(w => Math.abs(nx-w.x)<w.l && Math.abs(nz-w.z)<w.p);
+    const nx = ativo.position.x + x*6*dt, nz = ativo.position.z + z*6*dt;
+    if(livre(nx, ativo.position.z)) ativo.position.x = nx;
+    if(livre(ativo.position.x, nz)) ativo.position.z = nz;
+    ativo.rotation.y = Math.atan2(x,z);
+    passo += dt*10;
+  }
+  const balanco = andando ? Math.sin(passo)*0.6 : 0;
+  for(const p of [yuto,ryzen]){
+    const b = p===ativo ? balanco : 0;
+    p.partes.forEach((parte,i) => parte.rotation.x = (i%3===0 ? b : -b));
+  }
+  const alvo = ativo.position;
+  camera.position.lerp(new THREE.Vector3(alvo.x, 6, alvo.z+9), 0.08);
+  camera.lookAt(alvo.x, 1.5, alvo.z);
+  tela.render(cena, camera);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  tela.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
