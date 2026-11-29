@@ -22,10 +22,14 @@
   #base{left:calc(24px + env(safe-area-inset-left))}
   #hp{position:fixed;top:60px;left:50%;transform:translateX(-50%);width:160px;height:8px;background:#0008;border:1px solid #fff;border-radius:5px;overflow:hidden;pointer-events:none}
   #hpb{display:block;height:100%;width:100%;background:#43a047}
-  #trocar{position:fixed;right:calc(140px + env(safe-area-inset-right));bottom:36px;width:64px;height:64px;border-radius:50%;border:2px solid #fff8;background:#2c5d8f;color:#fff;font-size:13px;touch-action:none}
+  #pular{position:fixed;right:calc(140px + env(safe-area-inset-right));bottom:36px;width:64px;height:64px;border-radius:50%;border:2px solid #fff8;background:#2f7d4f;color:#fff;font-size:13px;touch-action:none}
   #conf{position:fixed;top:10px;right:112px;padding:10px 12px;border:0;border-radius:8px;background:#0008;color:#fff}
   #painel{display:none;position:fixed;top:56px;right:10px;padding:12px;border-radius:8px;background:#000c;color:#fff;font-size:13px;z-index:5}
   #painel input{width:150px}
+  #sombra{position:fixed;right:calc(112px + env(safe-area-inset-right));bottom:110px;width:66px;height:66px;border-radius:50%;border:2px solid #b79cff;color:#fff;font-size:11px;touch-action:none;
+    background:linear-gradient(to top,#7b4cd6 var(--c,0%),#241a38 var(--c,0%));opacity:.55}
+  #sombra.pronto{opacity:1;box-shadow:0 0 14px #9b6cff}
+  #sombra.mira{background:#c0392b;opacity:1}
   #girar{display:none;position:fixed;inset:0;background:#1b2a1d;color:#fff;font-size:22px;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:10}
   @media (orientation:portrait) and (pointer:coarse){#girar{display:flex}}
 </style>
@@ -43,10 +47,11 @@
 <button id="atacar">Atacar</button>
 <div id="vida"><span id="vidaTexto">Boneco: 100 / 100</span><div><i id="barra"></i></div></div>
 <button id="cheia">Tela cheia</button>
-<button id="trocar">Trocar</button>
+<button id="pular">Pular</button>
+<button id="sombra">Passo<br>Sombrio</button>
 <button id="conf">⚙</button>
 <div id="hp"><i id="hpb"></i></div>
-<div id="painel">Sensibilidade da câmera<br><input id="sens" type="range" min="0.4" max="2.2" step="0.1" value="1"></div>
+<div id="painel">Sensibilidade da câmera<br><input id="sens" type="range" min="0.4" max="2.2" step="0.1" value="1"><br><label><input id="mudo" type="checkbox" style="width:auto"> Sem som</label></div>
 <div id="girar">Deite o celular para jogar</div>
 
 <script type="module">
@@ -54,6 +59,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { alt, montarMundo } from './mundo.js';
+import { criarTexturas } from './texturas.js';
+import { VENTO, balancar, materialArvore } from './vento.js';
+import { Som } from './som.js';
+const TEX = criarTexturas(THREE);
+addEventListener('pointerdown', () => Som.iniciar()); addEventListener('keydown', () => Som.iniciar());
 
 const cena = new THREE.Scene();
 cena.background = new THREE.Color(0x9fc9e8);
@@ -134,6 +144,7 @@ for(let i=0;i<2400;i+=4){
     molde.updateMatrix(); tufos.setMatrixAt(i+j, molde.matrix);
   }
 }
+balancar(tufos.material, .15, .35);
 cena.add(tufos);
 // Caminho de terra com variação suave de cor e pequenas partículas
 function texturaCaminho(){
@@ -184,6 +195,7 @@ function por(nome, lugares, tam=1.2, barreira=1){
       }) : m.material.clone();
       if(!Array.isArray(material)) { material.roughness=0.9; material.metalness=0.02;
         if(material.map) { material.map.colorSpace=THREE.SRGBColorSpace; material.map.anisotropy=8; } }
+      if(/tree|bamboo/.test(nome)) (Array.isArray(material)?material:[material]).forEach(mm => materialArvore(mm, TEX, /bamboo/.test(nome)));
       const copias = new THREE.InstancedMesh(m.geometry, material, matrizes.length);
       matrizes.forEach((matriz,i) => copias.setMatrixAt(i, matriz.clone().multiply(m.matrixWorld)));
       copias.castShadow = true; copias.receiveShadow = true;
@@ -255,13 +267,7 @@ function boneco(cabelo, camisa, calca){
   cena.add(g); return g;
 }
 const yuto  = boneco(0x151216, 0x1d1a1d, 0x26222a);
-yuto.position.set(-1,0,8); yuto.rotation.y = Math.PI; yuto.nome = 'Yuto';
-const ryzen = boneco(0xe8c75a, 0xe0a878, 0x554840);
-peca(caixa(0.2,0.8,0.15), 0xe8c75a, 0,1.75,-0.32, ryzen.corpo); // rabo de cavalo
-ryzen.position.set(1.5,0,8); ryzen.rotation.y = Math.PI; ryzen.nome = 'Ryzen';
-ryzen.animar = (passo, m, c) => { const b = Math.sin(passo)*m*(0.6+0.3*c), P = ryzen.partes;
-  P[0].rotation.x = b; P[1].rotation.x = -b; P[2].rotation.x = -b; P[3].rotation.x = b; ryzen.corpo.position.y = Math.abs(Math.sin(passo))*0.05*m; };
-ryzen.golpear = (n, t) => { const k = Math.sin(Math.PI*t); ryzen.partes[n===1?3:2].rotation.x = -1.5*k; if(n===2) ryzen.partes[1].rotation.x = -1.4*k; };
+yuto.position.set(0,0,8); yuto.rotation.y = Math.PI; yuto.nome = 'Yuto';
 
 // Troca o boneco pelo modelo 3D (ajusta altura e centraliza)
 function usarModelo(p, m){
@@ -374,12 +380,18 @@ new FBXLoader().load('yuto.fbx', m => {
 // ===== CONTROLES =====
 let ativo = yuto;
 const aviso = document.getElementById('aviso');
-const trocar = () => { ativo = ativo===yuto ? ryzen : yuto; golpe = null; };
-document.getElementById('trocar').onclick = trocar;
-addEventListener('keydown', e => { if(e.key.toLowerCase()==='t') trocar(); });
+// pulo: botão Pular ou barra de espaço
+function pular(){
+  if(yuto.h>0 || golpe || somb.fase==='entrando' || somb.fase==='saindo') return;
+  yuto.vh = 7.4; yuto.h = 0.001; Som.tom(200, 380, .12, .05);
+}
+document.getElementById('pular').onpointerdown = e => { e.preventDefault(); pular(); };
+addEventListener('keydown', e => { if(e.code==='Space' && !e.repeat){ e.preventDefault(); pular(); } });
+yuto.h = 0; yuto.vh = 0;
 let sens = +localStorage.getItem('hnk_sens') || 1;
 const sensEl = document.getElementById('sens'); sensEl.value = sens;
 sensEl.oninput = () => { sens = +sensEl.value; localStorage.setItem('hnk_sens', sens); };
+document.getElementById('mudo').onchange = e => Som.mudo(e.target.checked);
 document.getElementById('conf').onclick = () => { const p = document.getElementById('painel'); p.style.display = p.style.display==='block' ? 'none' : 'block'; };
 const teclas = {};
 addEventListener('keydown', e => { teclas[e.key.toLowerCase()]=true; });
@@ -425,17 +437,23 @@ document.getElementById('cheia').onclick = async () => {
 let giro = 0, altura = 0.35, dedoCam = null, ax = 0, ay = 0, virar = false;
 const vidro = tela.domElement;
 vidro.style.touchAction = 'none';
+let px0=0, py0=0;
 vidro.onpointerdown = e => {
+  if(somb.fase==='mira'){ px0=e.clientX; py0=e.clientY; mirar(e); }
   if(dedoCam!==null) return;
   dedoCam=e.pointerId; ax=e.clientX; ay=e.clientY; vidro.setPointerCapture(dedoCam);
 };
 vidro.onpointermove = e => {
   if(e.pointerId!==dedoCam) return;
+  if(somb.fase==='mira') mirar(e);
   giro -= (e.clientX-ax)*0.007*sens;
   altura = THREE.MathUtils.clamp(altura + (e.clientY-ay)*0.004*sens, 0.08, 1.1);
   ax=e.clientX; ay=e.clientY; virar = true;
 };
-vidro.onpointerup = vidro.onpointercancel = e => { if(e.pointerId===dedoCam) dedoCam=null; };
+vidro.onpointercancel = e => { if(e.pointerId===dedoCam) dedoCam=null; };
+vidro.onpointerup = e => {
+  if(somb.fase==='mira' && somb.alvo && Math.hypot(e.clientX-px0,e.clientY-py0)<14) confirmarSombra();
+  if(e.pointerId===dedoCam) dedoCam=null; };
 function virarPara(p, angulo, forca){
   const dif = Math.atan2(Math.sin(angulo-p.rotation.y), Math.cos(angulo-p.rotation.y));
   p.rotation.y += dif*forca;
@@ -484,7 +502,7 @@ function distanciaAlvo(){
 function atacar(){
   if(golpe){ proximo = true; return; }
   if(travado){ travado=false; if(dedo===null) soltar(); }
-  golpe = {n:combo, t:0, acertou:false};
+  golpe = {n:combo, t:0, acertou:false}; Som.golpe();
   if(vidaAlvo>0 && distanciaAlvo()<3) // mira no boneco quando está perto
     ativo.rotation.y = Math.atan2(boneco_teste.position.x-ativo.position.x, boneco_teste.position.z-ativo.position.z);
 }
@@ -516,14 +534,89 @@ function atualizarLuta(dt){
 // ===== MUNDO ABERTO =====
 let hp = 100;
 const hpb = document.getElementById('hpb');
-function ferir(n){ hp -= n; hpb.style.width = Math.max(0,hp)+'%';
+function ferir(n){ Som.ferido(); hp -= n; hpb.style.width = Math.max(0,hp)+'%';
   if(hp<=0){ hp = 100; hpb.style.width='100%'; ativo.position.set(0,0,8); } }
-const mundo = montarMundo({THREE, cena, camera, sol, paredes, por, chao, ferir});
+const mundo = montarMundo({THREE, cena, camera, sol, paredes, por, chao, ferir, balancar, T:TEX});
 cena.add(sol.target);
+
+// ===== PASSO SOMBRIO (poder do Yuto) =====
+// Barra carrega -> aperta o botão -> escolhe um ponto no chão até 15 m -> entra na própria sombra e sai na escolhida.
+const MAXD = 15, somb = {fase:'carga', carga:0, t:0, alvo:null, origem:null};
+const btnS = document.getElementById('sombra'), raio = new THREE.Raycaster();
+const matRoxo = new THREE.MeshBasicMaterial({color:0x9b6cff, transparent:true, opacity:.8, depthWrite:false});
+const anelAlcance = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({color:0xb79cff, transparent:true, opacity:.8}));
+const pocaAlvo = new THREE.Mesh(new THREE.CircleGeometry(1.2,24), new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:.6, depthWrite:false}));
+const anelAlvo = new THREE.Mesh(new THREE.RingGeometry(.9,1.15,28), matRoxo);
+const onda = new THREE.Mesh(new THREE.RingGeometry(.5,.8,28), matRoxo.clone());
+for(const m of [pocaAlvo, anelAlvo, onda]){ m.rotation.x = -Math.PI/2; m.visible = false; cena.add(m); }
+anelAlcance.visible = false; anelAlcance.frustumCulled = false; cena.add(anelAlcance);
+function ondaEm(x,z){ onda.position.set(x, alt(x,z)+.15, z); onda.userData.t = 0; onda.visible = true; }
+// sombra suave embaixo de cada personagem (sempre visível, mesmo fora da sombra do sol)
+const cb = document.createElement('canvas'); cb.width = cb.height = 64;
+const gb = cb.getContext('2d'), gg = gb.createRadialGradient(32,32,4,32,32,32);
+gg.addColorStop(0,'rgba(0,0,0,.55)'); gg.addColorStop(1,'rgba(0,0,0,0)'); gb.fillStyle = gg; gb.fillRect(0,0,64,64);
+const texBlob = new THREE.CanvasTexture(cb);
+const manchas = [yuto].map(p => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.7,1.7),
+  new THREE.MeshBasicMaterial({map:texBlob, transparent:true, depthWrite:false})); m.rotation.x = -Math.PI/2; cena.add(m); return {m,p}; });
+function pontoNoChao(e){
+  const r = vidro.getBoundingClientRect();
+  raio.setFromCamera({x:(e.clientX-r.left)/r.width*2-1, y:-((e.clientY-r.top)/r.height*2-1)}, camera);
+  const o = raio.ray.origin, d = raio.ray.direction;
+  for(let t=0.5; t<160; t+=0.5){ const x=o.x+d.x*t, y=o.y+d.y*t, z=o.z+d.z*t; if(y < alt(x,z)) return {x,z}; }
+  return null;
+}
+function mirar(e){
+  const p = pontoNoChao(e); if(!p) return;
+  let dx = p.x-yuto.position.x, dz = p.z-yuto.position.z; const d = Math.hypot(dx,dz);
+  if(d>MAXD){ p.x = yuto.position.x+dx/d*MAXD; p.z = yuto.position.z+dz/d*MAXD; }   // limita a 15 m
+  const dentro = paredes.some(w => w.h>0 && Math.abs(p.x-w.x)<w.l && Math.abs(p.z-w.z)<w.p);
+  somb.alvo = (alt(p.x,p.z) > -1.2 && !dentro) ? p : null;
+  for(const m of [pocaAlvo, anelAlvo]){ m.visible = !!somb.alvo; if(somb.alvo) m.position.set(p.x, alt(p.x,p.z)+.12, p.z); }
+}
+function alcance(){
+  const pts = [], cx = yuto.position.x, cz = yuto.position.z;
+  for(let i=0;i<64;i++){ const a = i/64*6.283, x = cx+Math.cos(a)*MAXD, z = cz+Math.sin(a)*MAXD; pts.push(x, alt(x,z)+.35, z); }
+  anelAlcance.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts,3));
+}
+function cancelarMira(){ somb.fase = 'pronto'; somb.alvo = null; for(const m of [pocaAlvo, anelAlvo, anelAlcance]) m.visible = false; }
+function confirmarSombra(){
+  somb.fase = 'entrando'; somb.t = 0; somb.origem = {x:yuto.position.x, z:yuto.position.z};
+  anelAlcance.visible = false; ondaEm(somb.origem.x, somb.origem.z); Som.sombra(); golpe = null;
+}
+function botaoSombra(){
+  if(ativo!==yuto) return;
+  if(somb.fase==='pronto'){ somb.fase = 'mira'; somb.alvo = null; alcance(); anelAlcance.visible = true; aviso.textContent = 'Toque no chão (até 15 m) para sair da sombra.'; }
+  else if(somb.fase==='mira') cancelarMira();
+}
+btnS.onpointerdown = botaoSombra;
+addEventListener('keydown', e => { if(e.key.toLowerCase()==='e' && !e.repeat) botaoSombra(); });
+const suave = t => t*t*(3-2*t);
+function atualizarSombra(dt){
+  const f = somb.fase;
+  if(f==='carga'){ somb.carga = Math.min(1, somb.carga + dt/8); if(somb.carga>=1) somb.fase = 'pronto'; }
+  if(f==='mira' && Math.floor(relogio.elapsedTime*8) !== somb.tick){ somb.tick = Math.floor(relogio.elapsedTime*8); alcance(); }
+  if(f==='entrando' || f==='saindo'){
+    somb.t = Math.min(1, somb.t + dt/0.45);
+    yuto.afund = 2.6 * (f==='entrando' ? suave(somb.t) : 1-suave(somb.t));
+    if(somb.t>=1){
+      if(f==='entrando'){ yuto.position.x = somb.alvo.x; yuto.position.z = somb.alvo.z; yuto.yc = alt(somb.alvo.x, somb.alvo.z); yuto.h = 0; yuto.vh = 0;
+        ondaEm(somb.alvo.x, somb.alvo.z); Som.sombra(); somb.fase = 'saindo'; somb.t = 0; }
+      else { yuto.afund = 0; somb.fase = 'carga'; somb.carga = 0; somb.alvo = null; pocaAlvo.visible = anelAlvo.visible = false; aviso.textContent = 'Arraste a tela para girar a câmera.'; }
+    }
+  }
+  btnS.style.setProperty('--c', (somb.carga*100)+'%');
+  btnS.className = (somb.fase==='pronto' ? 'pronto' : somb.fase==='mira' ? 'mira' : '') + (ativo!==yuto ? ' off' : '');
+  btnS.style.opacity = ativo!==yuto ? .25 : '';
+  if(onda.visible){ onda.userData.t += dt*2.2; const k = onda.userData.t; onda.scale.setScalar(1+k*5); onda.material.opacity = Math.max(0, .8-k*.8); if(k>=1) onda.visible = false; }
+  if(somb.fase==='saindo') pocaAlvo.scale.setScalar(Math.max(.01, 1-somb.t));
+  else pocaAlvo.scale.setScalar(1);
+  for(const {m,p} of manchas){ m.position.set(p.position.x, alt(p.position.x,p.position.z)+.06, p.position.z);
+    m.scale.setScalar(1 + (p.afund||0)*.45); m.material.opacity = 1; }
+}
 
 // ===== LOOP DO JOGO =====
 const relogio = new THREE.Clock();
-let passo = 0, mov = 0, cor = 0;
+let passo = 0, mov = 0, cor = 0, ultimoPasso = 0, aguaT = 0, aguaPerto = 0;
 const velocidade = new THREE.Vector3();
 const direcaoDesejada = new THREE.Vector3();
 let velocidadeAtual = 0;
@@ -532,7 +625,7 @@ tela.setAnimationLoop(() => {
   let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
   let z = jz + ((teclas.s||teclas.arrowdown)?1:0) - ((teclas.w||teclas.arrowup)?1:0);
   const d = Math.hypot(x,z); if(d>1){x/=d; z/=d;}
-  const entrada = d>0.08 && !golpe;
+  const entrada = d>0.08 && !golpe && !(ativo===yuto && (somb.fase==='entrando'||somb.fase==='saindo'));
   segurando = (dedo!==null && jz<-0.85 && Math.abs(jx)<0.45) ? segurando+dt : 0;
   if(segurando>1) travado = true;
   const correndo = entrada && (travado || corridaLigada);
@@ -552,7 +645,7 @@ tela.setAnimationLoop(() => {
 
   if(velocidadeAtual>0.025){
     const raio=0.38;
-    const livre=(nx,nz)=>Math.abs(nx)<310 && Math.abs(nz)<310 && alt(nx,nz)-alt(ativo.position.x,ativo.position.z) < 1.15*Math.hypot(nx-ativo.position.x,nz-ativo.position.z)+0.02 && alt(nx,nz)>-1.4 &&
+    const livre=(nx,nz)=>Math.abs(nx)<310 && Math.abs(nz)<310 && alt(nx,nz)-alt(ativo.position.x,ativo.position.z) < 1.15*Math.hypot(nx-ativo.position.x,nz-ativo.position.z)+0.02+(ativo.h||0) && alt(nx,nz)>-1.4 &&
       !paredes.some(w => Math.abs(nx-w.x)<w.l+raio && Math.abs(nz-w.z)<w.p+raio);
     const px=ativo.position.x, pz=ativo.position.z;
     const nx=px+vx*dt, nz=pz+vz*dt;
@@ -569,9 +662,16 @@ tela.setAnimationLoop(() => {
   const andando = velocidadeAtual>0.12;
   mov = THREE.MathUtils.damp(mov, andando?1:0, andando?9:7, dt);
   cor = THREE.MathUtils.damp(cor, correndo?1:0, 5, dt);
-  for(const p of [yuto,ryzen]) if(p.animar) p.animar(p===ativo?passo:0, p===ativo?mov:0, p===ativo?cor:0, relogio.elapsedTime);
-  for(const p of [yuto,ryzen]){ const yy = alt(p.position.x,p.position.z);
-    p.position.y += (yy-p.position.y)*(1-Math.exp(-14*dt)); }
+  if(yuto.animar) yuto.animar(passo, mov, cor, relogio.elapsedTime);
+  { const p = yuto, yy = alt(p.position.x,p.position.z);
+    p.yc = p.yc===undefined ? yy : p.yc + (yy-p.yc)*(1-Math.exp(-14*dt));
+    if(p.h>0){ p.vh -= 20*dt; p.h += p.vh*dt; if(p.h<=0){ p.h = 0; p.vh = 0; Som.passo(true); } }  // gravidade do pulo
+    p.position.y = p.yc + p.h - (p.afund||0); }
+  atualizarSombra(dt);
+  VENTO.uT.value = relogio.elapsedTime; VENTO.uF.value = Math.max(.1, .85 + .45*Math.sin(relogio.elapsedTime*.35) + .25*Math.sin(relogio.elapsedTime*.93));
+  const fp = Math.floor(passo/Math.PI); if(fp!==ultimoPasso){ ultimoPasso = fp; if(mov>.5 && velocidadeAtual>.6) Som.passo(correndo); }
+  if((aguaT -= dt)<0){ aguaT = .5; let n = 0; for(let k=0;k<8;k++) if(alt(ativo.position.x+Math.cos(k*.785)*7, ativo.position.z+Math.sin(k*.785)*7) < 0) n++; aguaPerto = n/8; }
+  Som.atualizar(dt, VENTO.uF.value, aguaPerto, ativo.position.y);
   mundo.atualizar(dt, ativo);
   atualizarLuta(dt);
   const alvo = ativo.position;

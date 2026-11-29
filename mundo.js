@@ -1,3 +1,4 @@
+import { criarTexturas } from './texturas.js';
 // Mundo aberto de Hon no Kizuna: terreno, água, castelo, observatório, floresta e inimigos.
 const sm = (a,b,x) => { x = Math.min(1,Math.max(0,(x-a)/(b-a))); return x*x*(3-2*x); };
 const mix = (a,b,t) => a+(b-a)*t;
@@ -43,8 +44,9 @@ function alt0(x,z){ // altura do morro do observatório sem o platô (evita recu
 }
 
 export function montarMundo(C){
-  const {THREE, cena, camera, sol, paredes, por, chao, ferir} = C;
+  const {THREE, cena, camera, sol, paredes, por, chao, ferir, balancar} = C;
   let s = 7; const R = () => (s = s*16807 % 2147483647)/2147483647, sorte = (a,b) => a+R()*(b-a);
+  const T = C.T || criarTexturas(THREE);
   const mat = (c,o={}) => new THREE.MeshLambertMaterial({color:c, ...o});
 
   // ---- céu, neblina e luz ----
@@ -57,26 +59,34 @@ export function montarMundo(C){
   // ---- terreno único (vertex colors: grama, terra, rocha) ----
   const N = 200, S = 640;
   const g = new THREE.PlaneGeometry(S,S,N,N); g.rotateX(-Math.PI/2);
-  const pos = g.attributes.position, cor = new Float32Array(pos.count*3), c = new THREE.Color();
+  const pos = g.attributes.position, cor = new Float32Array(pos.count*3), peso = new Float32Array(pos.count*3), c = new THREE.Color();
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i), z=pos.getZ(i), y=alt(x,z);
     pos.setY(i, y-0.03);
     const incl = Math.hypot(alt(x+2,z)-y, alt(x,z+2)-y)/2, ruido = Math.sin(x*.3)*Math.sin(z*.27)*.5+.5;
     c.setRGB(mix(.7,1,ruido), mix(.85,1.05,ruido), mix(.7,.95,ruido));      // grama (multiplica a textura)
-    if(y>40) c.lerp(new THREE.Color(.75,.75,.72), sm(40,60,y));
-    if(incl>.6) c.lerp(new THREE.Color(.55,.52,.48), sm(.6,1.1,incl));       // rocha nas encostas
-    if(y<0.3) c.lerp(new THREE.Color(.62,.55,.38), sm(.3,-.6,y));            // margem de areia
-    const cm = distCaminho(x,z); if(cm<1) c.lerp(new THREE.Color(.85,.68,.45), 1-sm(-1,1,cm)); // terra
+    const rocha = Math.max(sm(.55,1.05,incl), sm(42,62,y)), cm = distCaminho(x,z);
+    const terra = Math.max(1-sm(-1,1,cm), sm(.3,-.6,y)*.9);              // caminho e margens
+    peso[i*3] = terra*(1-rocha); peso[i*3+1] = rocha; c.multiplyScalar(1-.25*rocha);
     cor.set([c.r,c.g,c.b], i*3);
   }
-  g.setAttribute('color', new THREE.BufferAttribute(cor,3)); g.computeVertexNormals();
+  g.setAttribute('color', new THREE.BufferAttribute(cor,3)); g.setAttribute('peso', new THREE.BufferAttribute(peso,3)); g.computeVertexNormals();
   const tex = chao.material.map.clone(); tex.repeat.set(170,170); tex.needsUpdate = true;
-  const terreno = new THREE.Mesh(g, new THREE.MeshLambertMaterial({map:tex, vertexColors:true}));
+  const mt = new THREE.MeshLambertMaterial({map:tex, vertexColors:true});
+  mt.onBeforeCompile = sh => { // mistura grama / terra / rocha por vértice
+    sh.uniforms.tTerra = {value:T.terra}; sh.uniforms.tRocha = {value:T.rocha};
+    sh.vertexShader = sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 peso; varying vec3 vPeso;')
+      .replace('#include <begin_vertex>','#include <begin_vertex>\nvPeso = peso;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>','#include <common>\nuniform sampler2D tTerra; uniform sampler2D tRocha; varying vec3 vPeso;')
+      .replace('#include <map_fragment>',`vec4 gr = texture2D(map, vMapUv); vec4 te = texture2D(tTerra, vMapUv*0.7); vec4 ro = texture2D(tRocha, vMapUv*0.5);
+      diffuseColor *= mix(mix(gr, te, vPeso.x), ro, vPeso.y);`);
+  };
+  const terreno = new THREE.Mesh(g, mt);
   terreno.receiveShadow = true; cena.add(terreno);
 
   // ---- água (rio, lago) ----
   const agua = new THREE.Mesh(new THREE.PlaneGeometry(S,S),
-    new THREE.MeshStandardMaterial({color:0x2f86a6, transparent:true, opacity:.72, roughness:.08, metalness:.35}));
+    new THREE.MeshStandardMaterial({map:T.agua, color:0xcfeaf5, transparent:true, opacity:.74, roughness:.08, metalness:.35}));
   agua.rotation.x = -Math.PI/2; agua.position.y = -0.4; cena.add(agua);
 
   // ---- floresta variada (escala/giro aleatórios, longe de água, caminhos, vila e castelo) ----
@@ -110,7 +120,8 @@ export function montarMundo(C){
   const cx=CASTELO.x, cz=CASTELO.z, y0=alt(cx,cz);
   const caixa = (w,h,p,cl,x,y,z,pai=cena) => { const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,p),cl); m.position.set(x,y+h/2,z);
     m.castShadow=m.receiveShadow=true; pai.add(m); return m; };
-  const pedra = mat(0x8c8a84), branco = mat(0xe9e3d3), madeira = mat(0x4b2e1e), telha = mat(0x2d3b47), vermelho = mat(0x9b1c1c);
+  const mt2 = t => new THREE.MeshLambertMaterial({map:t});
+  const pedra = mt2(T.muro), branco = mt2(T.reboco), madeira = mt2(T.madeira), telha = mt2(T.telha), vermelho = mat(0x9b1c1c);
   const barreira = (x,z,w,p,h) => paredes.push({x,z,l:w/2+.3,p:p/2+.3,h});
   const telhado = (x,y,z,w,h) => { // beiral largo e curvado (duas camadas) em cima de cada andar
     const a = new THREE.Mesh(new THREE.ConeGeometry(w*.78,h,4), telha); a.rotation.y=Math.PI/4; a.position.set(x,y+h/2+.6,z); a.castShadow=true; cena.add(a);
@@ -158,7 +169,7 @@ export function montarMundo(C){
   const lun = new THREE.Mesh(new THREE.CylinderGeometry(.25,.4,2.4,8), mat(0x555555)); lun.position.set(ox,oy+10.9,oz); lun.rotation.z=1; cena.add(lun);
   // caverna escondida (entrada de pedra com abertura escura)
   const cvx=-60, cvz=-165, cvy=alt(cvx,cvz);
-  const entrada = new THREE.Mesh(new THREE.SphereGeometry(4,10,8,0,Math.PI*2,0,Math.PI/2), pedra); entrada.position.set(cvx,cvy-.5,cvz); entrada.castShadow=true; cena.add(entrada);
+  const entrada = new THREE.Mesh(new THREE.SphereGeometry(4,10,8,0,Math.PI*2,0,Math.PI/2), mt2(T.rocha)); entrada.position.set(cvx,cvy-.5,cvz); entrada.castShadow=true; cena.add(entrada);
   const boca = new THREE.Mesh(new THREE.CircleGeometry(1.6,12), new THREE.MeshBasicMaterial({color:0x050505})); boca.position.set(cvx,cvy+1.4,cvz+3.6); cena.add(boca);
 
   // ---- INIMIGOS ----
@@ -192,9 +203,27 @@ export function montarMundo(C){
     for(let i=0;i<3;i++) criar(kx+sorte(-5,5),kz+sorte(2,7),{raio:6});
   }
 
+  // ---- grama em volta do jogador: 5000 folhas re-espalhadas conforme ele anda ----
+  const folha = new THREE.BufferGeometry();
+  folha.setAttribute('position', new THREE.Float32BufferAttribute([-.06,0,0,.06,0,0,.02,.5,.05],3));
+  folha.setAttribute('normal', new THREE.Float32BufferAttribute([0,1,0,0,1,0,0,1,0],3));
+  const mg = new THREE.MeshLambertMaterial({color:0x7fb04a, side:THREE.DoubleSide}); balancar(mg,.16,.5);
+  const NG = 5000, grama = new THREE.InstancedMesh(folha, mg, NG), mol = new THREE.Object3D(), cgr = new THREE.Color();
+  grama.frustumCulled = false; cena.add(grama); let gx = 1e9, gz = 1e9;
+  function espalharGrama(px,pz){
+    gx = px; gz = pz;
+    for(let i=0;i<NG;i++){
+      const a = R()*6.283, r = 3+Math.sqrt(R())*38, x = px+Math.cos(a)*r, z = pz+Math.sin(a)*r, y = alt(x,z);
+      const ok = y>.25 && Math.hypot(x,z)>3 && distCaminho(x,z)>.6 && y<45;
+      mol.position.set(x,y,z); mol.rotation.y = R()*6.3; mol.scale.setScalar(ok ? .7+R()*1.1 : 0); mol.updateMatrix();
+      grama.setMatrixAt(i, mol.matrix); cgr.setHSL(.22+R()*.07,.5,.3+R()*.15); grama.setColorAt(i, cgr);
+    }
+    grama.instanceMatrix.needsUpdate = true; if(grama.instanceColor) grama.instanceColor.needsUpdate = true;
+  }
   const jog = {hp:100}; let tempo = 0;
   function atualizar(dt, jogador){
-    tempo += dt;
+    if(Math.hypot(jogador.position.x-gx, jogador.position.z-gz) > 7) espalharGrama(jogador.position.x, jogador.position.z);
+    tempo += dt; T.agua.offset.set(tempo*.004, tempo*.0025);
     // sombra acompanha o jogador
     sol.position.set(jogador.position.x-12, jogador.position.y+24, jogador.position.z+10);
     sol.target.position.copy(jogador.position); sol.target.updateMatrixWorld();
