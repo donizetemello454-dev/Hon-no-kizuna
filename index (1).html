@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>A Vila de Yuto e Ryzen</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;font-family:sans-serif;touch-action:none;user-select:none}
+  canvas{display:block}
+  #aviso{position:fixed;top:10px;left:10px;right:130px;color:#fff;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
+  #base{position:fixed;left:24px;bottom:32px;width:120px;height:120px;border-radius:50%;background:#0004;border:2px solid #fff8}
+  #bola{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fffc}
+  #trocar{position:fixed;right:24px;bottom:52px;width:84px;height:84px;border-radius:50%;border:0;background:#8e2f24;color:#fff;font-size:15px}
+  #cheia{position:fixed;top:10px;right:10px;padding:10px 14px;border:0;border-radius:8px;background:#0008;color:#fff}
+  #base{left:calc(24px + env(safe-area-inset-left))}
+  #girar{display:none;position:fixed;inset:0;background:#1b2a1d;color:#fff;font-size:22px;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:10}
+  @media (orientation:portrait) and (pointer:coarse){#girar{display:flex}}
+</style>
+<script type="importmap">
+{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+</head>
+<body>
+<div id="aviso">Carregando...</div>
+<div id="base"><div id="bola"></div></div>
+<button id="trocar">Trocar</button>
+<button id="cheia">Tela cheia</button>
+<div id="girar">Deite o celular para jogar</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+const cena = new THREE.Scene();
+cena.background = new THREE.Color(0x9fc9e8);
+cena.fog = new THREE.Fog(0x9fc9e8, 35, 75);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 90);
+const tela = new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
+tela.setPixelRatio(Math.min(devicePixelRatio, 1.25));
+tela.setSize(innerWidth, innerHeight);
+document.body.appendChild(tela.domElement);
+cena.add(new THREE.HemisphereLight(0xffffff, 0x4a5a30, 1.6));
+const sol = new THREE.DirectionalLight(0xfff0d0, 1.8);
+sol.position.set(10, 20, 8);
+cena.add(sol);
+
+const mat = cor => new THREE.MeshLambertMaterial({color:cor});
+function peca(geo, cor, x, y, z, pai=cena){
+  const m = new THREE.Mesh(geo, mat(cor));
+  m.position.set(x,y,z); pai.add(m); return m;
+}
+const caixa = (l,a,p) => new THREE.BoxGeometry(l,a,p);
+const cilindro = (r1,r2,a,n=8) => new THREE.CylinderGeometry(r1,r2,a,n);
+
+// ===== CHÃO E CAMINHO =====
+peca(caixa(80,1,80), 0x5f8f45, 0,-0.5,0);
+peca(caixa(4,0.05,50), 0xc2a878, 0,0.02,0);
+
+// ===== CENÁRIO (modelos 3D) =====
+const paredes = []; // lugares que o personagem não atravessa
+const carregador = new GLTFLoader();
+const sorte = (a,b) => a + Math.random()*(b-a);
+// por(nome, lista de [x, z, giro em graus], tamanho, barreira)
+// barreira: 1 = objeto inteiro, 0 = sem barreira, 2 = só o tronco
+function por(nome, lugares, tam=1.2, barreira=1){
+  carregador.load(nome+'.glb', arq => {
+    // desenha todas as cópias de uma vez (mais leve para o celular)
+    arq.scene.updateMatrixWorld(true);
+    const o = arq.scene.clone(), matrizes = [];
+    for(const [x,z,giro=0] of lugares){
+      o.scale.setScalar(tam); o.rotation.y = giro*Math.PI/180;
+      o.position.set(x,0,z);
+      o.position.y = -new THREE.Box3().setFromObject(o).min.y;
+      o.updateMatrixWorld(true);
+      matrizes.push(o.matrixWorld.clone());
+      if(!barreira) continue;
+      const c = new THREE.Box3().setFromObject(o);
+      paredes.push(barreira===2 ? {x,z,l:0.6,p:0.6,h:0} :
+        {x:(c.min.x+c.max.x)/2, z:(c.min.z+c.max.z)/2, h:c.max.y,
+         l:(c.max.x-c.min.x)/2+0.35, p:(c.max.z-c.min.z)/2+0.35});
+    }
+    arq.scene.traverse(m => {
+      if(!m.isMesh) return;
+      const copias = new THREE.InstancedMesh(m.geometry, m.material, matrizes.length);
+      matrizes.forEach((matriz,i) => copias.setMatrixAt(i, matriz.clone().multiply(m.matrixWorld)));
+      cena.add(copias);
+    });
+  }, undefined, () => console.warn('Falta o arquivo '+nome+'.glb'));
+}
+// Santuário (fundo)
+por('shrine_hall', [[0,-25]], 2);
+por('shrine_hall', [[13,-9,-90]], 1.5); // dojo
+por('torii_gate', [[0,18]], 1.2, 0);
+por('torii_small', [[0,-15]], 1.5, 0);
+por('offering_box', [[0,-20]]);
+por('komainu', [[-3.5,-18],[3.5,-18]]);
+por('ema_rack', [[-6,-21]]);
+por('omikuji_rack', [[6,-15]]);
+por('purification_fountain', [[-5,-13]]);
+por('pagoda', [[17,-22]], 1.8);
+// Casas e vida na vila
+por('tea_house', [[-10,6,90],[-10,-7,90],[11,11,-90]], 1.6);
+por('stone_lantern', [[-3,12],[3,12],[-3,2],[3,2],[-3,-8],[3,-8]], 1);
+por('wooden_well', [[-5,-1]]);
+por('wooden_bench', [[5,7,-90]]);
+por('paper_umbrella', [[5,9]], 1.2, 2);
+por('hanging_lantern', [[-4,15]], 1.2, 2);
+por('bonsai', [[-5,10]], 1);
+por('taiko_drum', [[7,-6]]);
+// Jardins
+por('koi_pond', [[9,2]], 1.4);
+por('wooden_bridge', [[17,2]], 1.2, 0);
+por('zen_sand_garden', [[-10,-17]], 1.8);
+por('stone_steps', [[-16,-23]], 1.2);
+por('shimenawa_rock', [[-6,-27]]);
+por('garden_rock_set', [[14,6]]);
+por('moss_boulder', [[-15,0]]);
+por('bamboo_fence', [[6,19],[10.1,19],[14.2,19],[-6,19],[-10.1,19],[-14.2,19]], 1.2);
+por('cherry_tree', [[-6,14],[7,15],[-15,14],[16,15]], 1.4, 2);
+por('maple_tree', [[-16,-13],[18,-3],[8,-27]], 1.4, 2);
+// Bambuzal e floresta
+por('bamboo_cluster', Array.from({length:70}, () => [sorte(-32,-19), sorte(-28,28), sorte(0,360)]), 1.4, 2);
+const mata = [];
+while(mata.length<70){
+  const x=sorte(-36,36), z=sorte(-36,36);
+  if(x<23 && Math.abs(z)<30) continue;
+  mata.push([x,z,sorte(0,360)]);
+}
+por('pine_tree_japanese', mata, 1.7, 2);
+
+// Bonecos de treino
+for(const x of [4,6,8]){
+  peca(cilindro(0.2,0.2,1.8), 0x8a6239, x,0.9,-3);
+  peca(caixa(1.1,0.15,0.15), 0x8a6239, x,1.3,-3);
+}
+
+// ===== PERSONAGENS (bonecos provisórios) =====
+function boneco(cabelo, camisa, calca){
+  const g = new THREE.Group();
+  const corpo = new THREE.Group(); g.add(corpo);
+  peca(caixa(0.7,0.8,0.35), camisa, 0,1.3,0, corpo);
+  peca(new THREE.SphereGeometry(0.28,12,10), 0xe0a878, 0,2,0, corpo);
+  peca(new THREE.SphereGeometry(0.31,10,8,0,Math.PI*2,0,Math.PI/2), cabelo, 0,2.07,-0.03, corpo);
+  const membro = (x,y,cor,l,a) => {
+    const j = new THREE.Group(); j.position.set(x,y,0); corpo.add(j);
+    peca(caixa(l,a,l), cor, 0,-a/2,0, j); return j;
+  };
+  g.partes = [membro(-0.18,0.9,calca,0.28,0.9), membro(0.18,0.9,calca,0.28,0.9),
+              membro(0.47,1.65,0xe0a878,0.18,0.75), membro(-0.47,1.65,0xe0a878,0.18,0.75)];
+  g.corpo = corpo;
+  cena.add(g); return g;
+}
+const yuto  = boneco(0x151216, 0x1d1a1d, 0x26222a);
+const ryzen = boneco(0xe8c75a, 0xe0a878, 0x554840);
+peca(caixa(0.2,0.8,0.15), 0xe8c75a, 0,1.75,-0.32, ryzen.corpo); // rabo de cavalo
+yuto.position.set(-1,0,8); ryzen.position.set(1.5,0,8);
+yuto.nome='Yuto'; ryzen.nome='Ryzen';
+
+// Troca o boneco pelo modelo 3D (ajusta altura e centraliza)
+function usarModelo(p, m){
+  const c = new THREE.Box3().setFromObject(m);
+  const escala = 2.3 / (c.max.y - c.min.y);
+  const centro = c.getCenter(new THREE.Vector3());
+  const molde = new THREE.Group();
+  m.position.sub(new THREE.Vector3(centro.x, c.min.y, centro.z));
+  molde.add(m); molde.scale.setScalar(escala);
+  p.corpo.visible = false;
+  p.add(molde);
+}
+// Cria um esqueleto simples: duas pernas e dois braços
+function criarEsqueleto(p, malha){
+  const geo = malha.geometry, pos = geo.attributes.position;
+  const raiz = new THREE.Bone();
+  // ordem: perna esquerda, perna direita, braço direito, braço esquerdo
+  const juntas = [[-0.1,0,0], [0.1,0,0], [0.19,0,0.5], [-0.19,0,0.5]].map(j => {
+    const osso = new THREE.Bone(); osso.position.set(...j); raiz.add(osso); return osso;
+  });
+  const suave = THREE.MathUtils.smoothstep;
+  // onde começa o braço (distância do centro) em cada altura
+  const tabela = [[-0.2,0.26],[0,0.245],[0.2,0.19],[0.35,0.17],[0.45,0.165],[0.6,0.19]];
+  function limite(z){
+    for(let i=1;i<tabela.length;i++){
+      const [z0,x0] = tabela[i-1], [z1,x1] = tabela[i];
+      if(z<=z1) return x0 + (x1-x0)*Math.max(0,(z-z0)/(z1-z0));
+    }
+    return 0.19;
+  }
+  const indices = [], pesos = [];
+  for(let i=0;i<pos.count;i++){
+    const x = pos.getX(i), z = pos.getZ(i);
+    let osso = 0, peso = 0;
+    const braco = suave(Math.abs(x) - limite(z), -0.01, 0.025) * (1 - suave(z, 0.46, 0.58)) * suave(z, -0.22, -0.16);
+    if(braco>0){ osso = x>0 ? 3 : 4; peso = braco; }
+    else if(z<0.05){
+      osso = x>0 ? 2 : 1;
+      peso = (1 - suave(z, -0.25, 0.05)) * suave(Math.abs(x), 0, 0.03);
+    }
+    indices.push(osso,0,0,0); pesos.push(peso,1-peso,0,0);
+  }
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices,4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(pesos,4));
+  const pele = new THREE.SkinnedMesh(geo, malha.material);
+  pele.position.copy(malha.position); pele.quaternion.copy(malha.quaternion);
+  pele.scale.copy(malha.scale); pele.frustumCulled = false;
+  pele.add(raiz);
+  malha.parent.add(pele); malha.parent.remove(malha);
+  pele.updateMatrixWorld(true);
+  pele.bind(new THREE.Skeleton([raiz, ...juntas]));
+  p.partes = juntas;
+}
+// Yuto: yuto.fbx + yuto.jpg
+const textura = new THREE.TextureLoader().load('yuto.jpg');
+textura.colorSpace = THREE.SRGBColorSpace;
+new FBXLoader().load('yuto.fbx', m => {
+  const malhas = [];
+  m.traverse(o => { if(o.isMesh) malhas.push(o); });
+  malhas[0].material = new THREE.MeshLambertMaterial({map:textura});
+  usarModelo(yuto, m);
+  criarEsqueleto(yuto, malhas[0]);
+}, undefined, () => alert('Não achei o arquivo yuto.fbx'));
+
+// ===== CONTROLES =====
+let ativo = yuto;
+const aviso = document.getElementById('aviso');
+function texto(){ aviso.textContent = 'Controlando: '+ativo.nome+'. Arraste a tela para girar a câmera.'; }
+texto();
+const trocar = () => { ativo = ativo===yuto ? ryzen : yuto; texto(); };
+document.getElementById('trocar').onclick = trocar;
+const teclas = {};
+addEventListener('keydown', e => { teclas[e.key.toLowerCase()]=true; if(e.key.toLowerCase()==='t') trocar(); });
+addEventListener('keyup', e => teclas[e.key.toLowerCase()]=false);
+
+const base = document.getElementById('base'), bola = document.getElementById('bola');
+let jx=0, jz=0, dedo=null;
+function mover(e){
+  if(e.pointerId!==dedo) return;
+  const r = base.getBoundingClientRect();
+  let x=(e.clientX-r.left-60)/50, z=(e.clientY-r.top-60)/50;
+  const d=Math.hypot(x,z); if(d>1){x/=d; z/=d;}
+  jx=x; jz=z; bola.style.transform=`translate(${x*35}px,${z*35}px)`;
+}
+base.onpointerdown = e => { dedo=e.pointerId; base.setPointerCapture(dedo); mover(e); };
+base.onpointermove = mover;
+base.onpointerup = base.onpointercancel = () => { dedo=null; jx=jz=0; bola.style.transform=''; };
+
+// ===== TELA CHEIA E DEITADA =====
+document.getElementById('cheia').onclick = async () => {
+  try{
+    if(document.fullscreenElement) return await document.exitFullscreen();
+    await document.documentElement.requestFullscreen();
+    await screen.orientation.lock('landscape');
+  }catch(e){}
+};
+
+// ===== CÂMERA: arraste o dedo fora dos botões =====
+let giro = 0, altura = 0.35, dedoCam = null, ax = 0, ay = 0, virar = false;
+const vidro = tela.domElement;
+vidro.style.touchAction = 'none';
+vidro.onpointerdown = e => {
+  if(dedoCam!==null) return;
+  dedoCam=e.pointerId; ax=e.clientX; ay=e.clientY; vidro.setPointerCapture(dedoCam);
+};
+vidro.onpointermove = e => {
+  if(e.pointerId!==dedoCam) return;
+  giro -= (e.clientX-ax)*0.007;
+  altura = THREE.MathUtils.clamp(altura + (e.clientY-ay)*0.004, 0.08, 1.1);
+  ax=e.clientX; ay=e.clientY; virar = true;
+};
+vidro.onpointerup = vidro.onpointercancel = e => { if(e.pointerId===dedoCam) dedoCam=null; };
+function virarPara(p, angulo, forca){
+  const dif = Math.atan2(Math.sin(angulo-p.rotation.y), Math.cos(angulo-p.rotation.y));
+  p.rotation.y += dif*forca;
+}
+// aproxima a câmera quando há uma construção no caminho
+function distanciaLivre(alvo){
+  const plano = Math.cos(altura);
+  for(let d=1; d<=7; d+=0.25){
+    const x = alvo.x + Math.sin(giro)*plano*d, z = alvo.z + Math.cos(giro)*plano*d;
+    const y = 1.8 + Math.sin(altura)*d;
+    if(paredes.some(w => y<w.h && Math.abs(x-w.x)<w.l && Math.abs(z-w.z)<w.p)) return Math.max(1.5, d-0.4);
+  }
+  return 7;
+}
+
+// ===== LOOP DO JOGO =====
+const relogio = new THREE.Clock();
+let passo = 0;
+tela.setAnimationLoop(() => {
+  const dt = Math.min(relogio.getDelta(), 0.05);
+  let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
+  let z = jz + ((teclas.s||teclas.arrowdown)?1:0) - ((teclas.w||teclas.arrowup)?1:0);
+  const d = Math.hypot(x,z); if(d>1){x/=d; z/=d;}
+  const andando = d>0.1;
+  if(andando){
+    const livre = (nx,nz) => Math.abs(nx)<36 && Math.abs(nz)<36 &&
+      !paredes.some(w => Math.abs(nx-w.x)<w.l && Math.abs(nz-w.z)<w.p);
+    // o movimento segue a direção da câmera
+    const mx = x*Math.cos(giro) + z*Math.sin(giro);
+    const mz = -x*Math.sin(giro) + z*Math.cos(giro);
+    const nx = ativo.position.x + mx*6*dt, nz = ativo.position.z + mz*6*dt;
+    if(livre(nx, ativo.position.z)) ativo.position.x = nx;
+    if(livre(ativo.position.x, nz)) ativo.position.z = nz;
+    virarPara(ativo, Math.atan2(mx,mz), 0.25);
+    passo += dt*10;
+  }
+  const balanco = andando ? Math.sin(passo)*0.6 : 0;
+  for(const p of [yuto,ryzen]){
+    const b = p===ativo ? balanco : 0;
+    p.partes.forEach((parte,i) => parte.rotation.x = (i%3===0 ? b : -b));
+  }
+  const alvo = ativo.position;
+  if(virar && !andando) virarPara(ativo, giro+Math.PI, 0.3);
+  if(dedoCam===null) virar = false;
+  const d3 = distanciaLivre(alvo), plano = Math.cos(altura)*d3;
+  camera.position.set(alvo.x + Math.sin(giro)*plano, 1.8 + Math.sin(altura)*d3, alvo.z + Math.cos(giro)*plano);
+  camera.lookAt(alvo.x, 1.8, alvo.z);
+  tela.render(cena, camera);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  tela.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
