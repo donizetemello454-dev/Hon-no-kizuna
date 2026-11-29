@@ -48,19 +48,29 @@ const cena = new THREE.Scene();
 cena.background = new THREE.Color(0x9fc9e8);
 cena.fog = new THREE.Fog(0x9fc9e8, 35, 75);
 const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 90);
-const tela = new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
-tela.setPixelRatio(Math.min(devicePixelRatio, 1.25));
+const tela = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+tela.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+tela.outputColorSpace = THREE.SRGBColorSpace;
+tela.toneMapping = THREE.ACESFilmicToneMapping;
+tela.toneMappingExposure = 1.12;
+tela.shadowMap.enabled = true;
+tela.shadowMap.type = THREE.PCFSoftShadowMap;
 tela.setSize(innerWidth, innerHeight);
 document.body.appendChild(tela.domElement);
-cena.add(new THREE.HemisphereLight(0xffffff, 0x4a5a30, 1.6));
-const sol = new THREE.DirectionalLight(0xfff0d0, 1.8);
-sol.position.set(10, 20, 8);
+cena.add(new THREE.HemisphereLight(0xffffff, 0x526044, 1.45));
+const sol = new THREE.DirectionalLight(0xfff1d8, 2.15);
+sol.position.set(-12, 24, 10);
+sol.castShadow = true;
+sol.shadow.mapSize.set(1024, 1024);
+sol.shadow.camera.left = -42; sol.shadow.camera.right = 42;
+sol.shadow.camera.top = 42; sol.shadow.camera.bottom = -42;
+sol.shadow.bias = -0.00025;
 cena.add(sol);
 
-const mat = cor => new THREE.MeshLambertMaterial({color:cor});
+const mat = cor => new THREE.MeshStandardMaterial({color:cor, roughness:0.88, metalness:0.02});
 function peca(geo, cor, x, y, z, pai=cena){
   const m = new THREE.Mesh(geo, mat(cor));
-  m.position.set(x,y,z); pai.add(m); return m;
+  m.position.set(x,y,z); m.castShadow=true; m.receiveShadow=true; pai.add(m); return m;
 }
 const caixa = (l,a,p) => new THREE.BoxGeometry(l,a,p);
 const cilindro = (r1,r2,a,n=8) => new THREE.CylinderGeometry(r1,r2,a,n);
@@ -94,7 +104,7 @@ function texturaGrama(){
 }
 const chao = new THREE.Mesh(new THREE.PlaneGeometry(80,80),
   new THREE.MeshLambertMaterial({map:texturaGrama()}));
-chao.rotation.x = -Math.PI/2; cena.add(chao);
+chao.rotation.x = -Math.PI/2; chao.receiveShadow = true; cena.add(chao);
 
 // tufos de grama em pé (uma folha pontuda repetida)
 const folha = new THREE.BufferGeometry();
@@ -114,7 +124,22 @@ for(let i=0;i<2400;i+=4){
   }
 }
 cena.add(tufos);
-peca(caixa(4,0.05,50), 0xc2a878, 0,0.02,0);
+// Caminho de terra com variação suave de cor e pequenas partículas
+function texturaCaminho(){
+  const c=document.createElement('canvas'); c.width=256; c.height=512;
+  const g=c.getContext('2d');
+  g.fillStyle='#b99a70'; g.fillRect(0,0,256,512);
+  for(let i=0;i<2600;i++){
+    const x=Math.random()*256,y=Math.random()*512,r=0.5+Math.random()*2.2;
+    g.fillStyle=Math.random()<0.5?'rgba(91,65,42,.16)':'rgba(244,218,170,.20)';
+    g.beginPath(); g.ellipse(x,y,r,r*.65,Math.random()*3,0,Math.PI*2); g.fill();
+  }
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(1,2); t.anisotropy=8; return t;
+}
+const trilha = new THREE.Mesh(new THREE.PlaneGeometry(4,50),
+  new THREE.MeshStandardMaterial({map:texturaCaminho(), roughness:1}));
+trilha.rotation.x=-Math.PI/2; trilha.position.set(0,0.035,0); trilha.receiveShadow=true; cena.add(trilha);
 
 // ===== CENÁRIO (modelos 3D) =====
 const paredes = []; // lugares que o personagem não atravessa
@@ -141,8 +166,16 @@ function por(nome, lugares, tam=1.2, barreira=1){
     }
     arq.scene.traverse(m => {
       if(!m.isMesh) return;
-      const copias = new THREE.InstancedMesh(m.geometry, m.material, matrizes.length);
+      const material = Array.isArray(m.material) ? m.material.map(mm => {
+        const clone=mm.clone(); clone.roughness=0.9; clone.metalness=0.02;
+        if(clone.map) { clone.map.colorSpace=THREE.SRGBColorSpace; clone.map.anisotropy=8; }
+        return clone;
+      }) : m.material.clone();
+      if(!Array.isArray(material)) { material.roughness=0.9; material.metalness=0.02;
+        if(material.map) { material.map.colorSpace=THREE.SRGBColorSpace; material.map.anisotropy=8; } }
+      const copias = new THREE.InstancedMesh(m.geometry, material, matrizes.length);
       matrizes.forEach((matriz,i) => copias.setMatrixAt(i, matriz.clone().multiply(m.matrixWorld)));
+      copias.castShadow = true; copias.receiveShadow = true;
       cena.add(copias);
     });
   }, undefined, () => console.warn('Falta o arquivo '+nome+'.glb'));
@@ -274,15 +307,16 @@ function criarEsqueleto(p, malha){
     const mistura = THREE.MathUtils.lerp;
     for(const l of lados){
       const f = passo + (l.s>0 ? Math.PI : 0), seno = Math.sin(f);
-      l.coxa.rotation.x = (-seno*mistura(0.5,0.9,c) - 0.15*c) * m;
-      l.canela.rotation.x = (Math.max(0,Math.cos(f))*mistura(0.9,1.6,c) + 0.08 + 0.2*c) * m;
-      l.braco.rotation.x = seno*mistura(0.4,0.85,c) * m;
+      l.coxa.rotation.x = (-seno*mistura(0.42,0.72,c) - 0.10*c) * m;
+      l.canela.rotation.x = (Math.max(0,Math.cos(f))*mistura(0.72,1.15,c) + 0.045 + 0.12*c) * m;
+      l.braco.rotation.x = seno*mistura(0.32,0.62,c) * m;
       l.braco.rotation.y = 0.1*l.s;
       l.antebraco.rotation.x = -(0.12 + (mistura(0.2,1.3,c) + Math.max(0,-seno)*0.35) * m);
     }
-    coluna.rotation.x = mistura(0.05,0.25,c)*m + Math.sin(tempo*2)*0.015*(1-m);
-    coluna.rotation.z = Math.sin(passo)*mistura(0.07,0.12,c)*m;
-    raiz.position.z = (Math.abs(Math.cos(passo)) - 0.5) * mistura(0.03,0.07,c) * m;
+    coluna.rotation.x = mistura(0.035,0.16,c)*m + Math.sin(tempo*1.7)*0.012*(1-m);
+    coluna.rotation.z = Math.sin(passo)*mistura(0.045,0.075,c)*m;
+    raiz.position.y = Math.max(0,Math.sin(passo*2))*mistura(0.025,0.045,c)*m;
+    raiz.position.z = (Math.abs(Math.cos(passo)) - 0.5) * mistura(0.018,0.04,c) * m;
   };
   // golpes: 0 = soco direito, 1 = soco esquerdo, 2 = chute. t vai de 0 a 1
   p.golpear = (n, t) => {
@@ -314,7 +348,8 @@ textura.colorSpace = THREE.SRGBColorSpace;
 new FBXLoader().load('yuto.fbx', m => {
   const malhas = [];
   m.traverse(o => { if(o.isMesh) malhas.push(o); });
-  malhas[0].material = new THREE.MeshLambertMaterial({map:textura});
+  malhas[0].material = new THREE.MeshStandardMaterial({map:textura, roughness:0.82, metalness:0});
+  m.traverse(o => { if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
   usarModelo(yuto, m);
   criarEsqueleto(yuto, malhas[0]);
 }, undefined, () => alert('Não achei o arquivo yuto.fbx'));
@@ -457,44 +492,69 @@ function atualizarLuta(dt){
 // ===== LOOP DO JOGO =====
 const relogio = new THREE.Clock();
 let passo = 0, mov = 0, cor = 0;
+const velocidade = new THREE.Vector3();
+const direcaoDesejada = new THREE.Vector3();
+let velocidadeAtual = 0;
 tela.setAnimationLoop(() => {
-  const dt = Math.min(relogio.getDelta(), 0.05);
+  const dt = Math.min(relogio.getDelta(), 0.033);
   let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
   let z = jz + ((teclas.s||teclas.arrowdown)?1:0) - ((teclas.w||teclas.arrowup)?1:0);
   const d = Math.hypot(x,z); if(d>1){x/=d; z/=d;}
-  const andando = d>0.1 && !golpe;
+  const entrada = d>0.08 && !golpe;
   segurando = (dedo!==null && jz<-0.85 && Math.abs(jx)<0.45) ? segurando+dt : 0;
   if(segurando>1) travado = true;
-  const correndo = andando && (travado || corridaLigada);
-  const vel = correndo ? 8 : 3.5;
+  const correndo = entrada && (travado || corridaLigada);
+  const velocidadeMaxima = correndo ? 7.2 : 3.15;
   botaoCorrer.classList.toggle('ligado', travado || corridaLigada);
   bola.style.background = travado ? '#e08a1e' : '#fffc';
-  if(andando){
-    const livre = (nx,nz) => Math.abs(nx)<36 && Math.abs(nz)<36 &&
-      !paredes.some(w => Math.abs(nx-w.x)<w.l && Math.abs(nz-w.z)<w.p);
-    // o movimento segue a direção da câmera
-    const mx = x*Math.cos(giro) + z*Math.sin(giro);
-    const mz = -x*Math.sin(giro) + z*Math.cos(giro);
-    const nx = ativo.position.x + mx*vel*dt, nz = ativo.position.z + mz*vel*dt;
-    if(livre(nx, ativo.position.z)) ativo.position.x = nx;
-    if(livre(ativo.position.x, nz)) ativo.position.z = nz;
-    virarPara(ativo, Math.atan2(mx,mz), 0.25);
-    passo += dt*(correndo ? 12 : 7.5);
+
+  // Aceleração e atrito: o personagem ganha velocidade e freia gradualmente.
+  const mx = x*Math.cos(giro) + z*Math.sin(giro);
+  const mz = -x*Math.sin(giro) + z*Math.cos(giro);
+  direcaoDesejada.set(mx,0,mz);
+  const alvoVel = entrada ? velocidadeMaxima : 0;
+  const aceleracao = entrada ? 11 : 14;
+  velocidadeAtual = THREE.MathUtils.damp(velocidadeAtual, alvoVel, aceleracao, dt);
+  const vx = direcaoDesejada.x * velocidadeAtual;
+  const vz = direcaoDesejada.z * velocidadeAtual;
+
+  if(velocidadeAtual>0.025){
+    const raio=0.38;
+    const livre=(nx,nz)=>Math.abs(nx)<37 && Math.abs(nz)<37 &&
+      !paredes.some(w => Math.abs(nx-w.x)<w.l+raio && Math.abs(nz-w.z)<w.p+raio);
+    const px=ativo.position.x, pz=ativo.position.z;
+    const nx=px+vx*dt, nz=pz+vz*dt;
+    // Desliza pelas laterais das construções em vez de parar de forma brusca.
+    if(livre(nx,pz)) ativo.position.x=nx;
+    if(livre(ativo.position.x,nz)) ativo.position.z=nz;
+    if(entrada && velocidadeAtual>0.25){
+      const angulo=Math.atan2(mx,mz);
+      const dif=Math.atan2(Math.sin(angulo-ativo.rotation.y),Math.cos(angulo-ativo.rotation.y));
+      ativo.rotation.y += dif*(1-Math.exp(-10*dt));
+    }
+    passo += velocidadeAtual*dt*2.25;
   }
-  mov += ((andando?1:0) - mov) * Math.min(1, dt*10);
-  cor += ((correndo?1:0) - cor) * Math.min(1, dt*6);
+  const andando = velocidadeAtual>0.12;
+  mov = THREE.MathUtils.damp(mov, andando?1:0, andando?9:7, dt);
+  cor = THREE.MathUtils.damp(cor, correndo?1:0, 5, dt);
   if(yuto.animar) yuto.animar(passo, mov, cor, relogio.elapsedTime);
   atualizarLuta(dt);
   const alvo = ativo.position;
   if(virar && !andando && !golpe) virarPara(ativo, giro+Math.PI, 0.3);
   if(dedoCam===null) virar = false;
   const d3 = distanciaLivre(alvo), plano = Math.cos(altura)*d3;
-  camera.position.set(alvo.x + Math.sin(giro)*plano, 1.8 + Math.sin(altura)*d3, alvo.z + Math.cos(giro)*plano);
+  const cameraDesejada = new THREE.Vector3(
+    alvo.x + Math.sin(giro)*plano,
+    1.8 + Math.sin(altura)*d3,
+    alvo.z + Math.cos(giro)*plano
+  );
+  camera.position.lerp(cameraDesejada, 1-Math.exp(-7*dt));
   camera.lookAt(alvo.x, 1.8, alvo.z);
   tela.render(cena, camera);
 });
 addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  tela.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   tela.setSize(innerWidth, innerHeight);
 });
 </script>
