@@ -3,14 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>A Vila de Yuto e Ryzen</title>
+<title>A Vila de Yuto</title>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;font-family:sans-serif;touch-action:none;user-select:none}
   canvas{display:block}
-  #aviso{position:fixed;top:10px;left:10px;right:10px;color:#fff;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
+  #aviso{position:fixed;top:10px;left:10px;right:130px;color:#fff;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
   #base{position:fixed;left:24px;bottom:32px;width:120px;height:120px;border-radius:50%;background:#0004;border:2px solid #fff8}
   #bola{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fffc}
-  #trocar{position:fixed;right:24px;bottom:52px;width:84px;height:84px;border-radius:50%;border:0;background:#8e2f24;color:#fff;font-size:15px}
+  #cheia{position:fixed;top:10px;right:10px;padding:10px 14px;border:0;border-radius:8px;background:#0008;color:#fff}
+  #base{left:calc(24px + env(safe-area-inset-left))}
+  #girar{display:none;position:fixed;inset:0;background:#1b2a1d;color:#fff;font-size:22px;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:10}
+  @media (orientation:portrait) and (pointer:coarse){#girar{display:flex}}
 </style>
 <script type="importmap">
 {"imports":{
@@ -22,7 +25,8 @@
 <body>
 <div id="aviso">Carregando...</div>
 <div id="base"><div id="bola"></div></div>
-<button id="trocar">Trocar</button>
+<button id="cheia">Tela cheia</button>
+<div id="girar">Deite o celular para jogar</div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -31,10 +35,10 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
 const cena = new THREE.Scene();
 cena.background = new THREE.Color(0x9fc9e8);
-cena.fog = new THREE.Fog(0x9fc9e8, 35, 80);
-const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 200);
-const tela = new THREE.WebGLRenderer({antialias:true});
-tela.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+cena.fog = new THREE.Fog(0x9fc9e8, 35, 75);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 90);
+const tela = new THREE.WebGLRenderer({antialias:false, powerPreference:'high-performance'});
+tela.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 tela.setSize(innerWidth, innerHeight);
 document.body.appendChild(tela.domElement);
 cena.add(new THREE.HemisphereLight(0xffffff, 0x4a5a30, 1.6));
@@ -62,18 +66,27 @@ const sorte = (a,b) => a + Math.random()*(b-a);
 // barreira: 1 = objeto inteiro, 0 = sem barreira, 2 = só o tronco
 function por(nome, lugares, tam=1.2, barreira=1){
   carregador.load(nome+'.glb', arq => {
+    // desenha todas as cópias de uma vez (mais leve para o celular)
+    arq.scene.updateMatrixWorld(true);
+    const o = arq.scene.clone(), matrizes = [];
     for(const [x,z,giro=0] of lugares){
-      const o = arq.scene.clone();
       o.scale.setScalar(tam); o.rotation.y = giro*Math.PI/180;
       o.position.set(x,0,z);
       o.position.y = -new THREE.Box3().setFromObject(o).min.y;
-      cena.add(o);
+      o.updateMatrixWorld(true);
+      matrizes.push(o.matrixWorld.clone());
       if(!barreira) continue;
       const c = new THREE.Box3().setFromObject(o);
-      paredes.push(barreira===2 ? {x,z,l:0.6,p:0.6} :
-        {x:(c.min.x+c.max.x)/2, z:(c.min.z+c.max.z)/2,
+      paredes.push(barreira===2 ? {x,z,l:0.6,p:0.6,h:0} :
+        {x:(c.min.x+c.max.x)/2, z:(c.min.z+c.max.z)/2, h:c.max.y,
          l:(c.max.x-c.min.x)/2+0.35, p:(c.max.z-c.min.z)/2+0.35});
     }
+    arq.scene.traverse(m => {
+      if(!m.isMesh) return;
+      const copias = new THREE.InstancedMesh(m.geometry, m.material, matrizes.length);
+      matrizes.forEach((matriz,i) => copias.setMatrixAt(i, matriz.clone().multiply(m.matrixWorld)));
+      cena.add(copias);
+    });
   }, undefined, () => console.warn('Falta o arquivo '+nome+'.glb'));
 }
 // Santuário (fundo)
@@ -140,10 +153,7 @@ function boneco(cabelo, camisa, calca){
   cena.add(g); return g;
 }
 const yuto  = boneco(0x151216, 0x1d1a1d, 0x26222a);
-const ryzen = boneco(0xe8c75a, 0xe0a878, 0x554840);
-peca(caixa(0.2,0.8,0.15), 0xe8c75a, 0,1.75,-0.32, ryzen.corpo); // rabo de cavalo
-yuto.position.set(-1,0,8); ryzen.position.set(1.5,0,8);
-yuto.nome='Yuto'; ryzen.nome='Ryzen';
+yuto.position.set(0,0,8); yuto.rotation.y = Math.PI;
 
 // Troca o boneco pelo modelo 3D (ajusta altura e centraliza)
 function usarModelo(p, m){
@@ -178,7 +188,7 @@ function criarEsqueleto(p, malha){
   for(let i=0;i<pos.count;i++){
     const x = pos.getX(i), z = pos.getZ(i);
     let osso = 0, peso = 0;
-    const braco = suave(Math.abs(x) - limite(z), -0.01, 0.025) * (1 - suave(z, 0.46, 0.58));
+    const braco = suave(Math.abs(x) - limite(z), -0.01, 0.025) * (1 - suave(z, 0.46, 0.58)) * suave(z, -0.22, -0.16);
     if(braco>0){ osso = x>0 ? 3 : 4; peso = braco; }
     else if(z<0.05){
       osso = x>0 ? 2 : 1;
@@ -209,14 +219,11 @@ new FBXLoader().load('yuto.fbx', m => {
 }, undefined, () => alert('Não achei o arquivo yuto.fbx'));
 
 // ===== CONTROLES =====
-let ativo = yuto;
+const ativo = yuto;
 const aviso = document.getElementById('aviso');
-function texto(){ aviso.textContent = 'Controlando: '+ativo.nome+'. Use o círculo ou as setas / WASD.'; }
-texto();
-const trocar = () => { ativo = ativo===yuto ? ryzen : yuto; texto(); };
-document.getElementById('trocar').onclick = trocar;
+aviso.textContent = 'Arraste a tela para girar a câmera.';
 const teclas = {};
-addEventListener('keydown', e => { teclas[e.key.toLowerCase()]=true; if(e.key.toLowerCase()==='t') trocar(); });
+addEventListener('keydown', e => { teclas[e.key.toLowerCase()]=true; });
 addEventListener('keyup', e => teclas[e.key.toLowerCase()]=false);
 
 const base = document.getElementById('base'), bola = document.getElementById('bola');
@@ -232,10 +239,48 @@ base.onpointerdown = e => { dedo=e.pointerId; base.setPointerCapture(dedo); move
 base.onpointermove = mover;
 base.onpointerup = base.onpointercancel = () => { dedo=null; jx=jz=0; bola.style.transform=''; };
 
+// ===== TELA CHEIA E DEITADA =====
+document.getElementById('cheia').onclick = async () => {
+  try{
+    if(document.fullscreenElement) return await document.exitFullscreen();
+    await document.documentElement.requestFullscreen();
+    await screen.orientation.lock('landscape');
+  }catch(e){}
+};
+
+// ===== CÂMERA: arraste o dedo fora dos botões =====
+let giro = 0, altura = 0.35, dedoCam = null, ax = 0, ay = 0, virar = false;
+const vidro = tela.domElement;
+vidro.style.touchAction = 'none';
+vidro.onpointerdown = e => {
+  if(dedoCam!==null) return;
+  dedoCam=e.pointerId; ax=e.clientX; ay=e.clientY; vidro.setPointerCapture(dedoCam);
+};
+vidro.onpointermove = e => {
+  if(e.pointerId!==dedoCam) return;
+  giro -= (e.clientX-ax)*0.007;
+  altura = THREE.MathUtils.clamp(altura + (e.clientY-ay)*0.004, 0.08, 1.1);
+  ax=e.clientX; ay=e.clientY; virar = true;
+};
+vidro.onpointerup = vidro.onpointercancel = e => { if(e.pointerId===dedoCam) dedoCam=null; };
+function virarPara(p, angulo, forca){
+  const dif = Math.atan2(Math.sin(angulo-p.rotation.y), Math.cos(angulo-p.rotation.y));
+  p.rotation.y += dif*forca;
+}
+// aproxima a câmera quando há uma construção no caminho
+function distanciaLivre(alvo){
+  const plano = Math.cos(altura);
+  for(let d=1; d<=7; d+=0.25){
+    const x = alvo.x + Math.sin(giro)*plano*d, z = alvo.z + Math.cos(giro)*plano*d;
+    const y = 1.8 + Math.sin(altura)*d;
+    if(paredes.some(w => y<w.h && Math.abs(x-w.x)<w.l && Math.abs(z-w.z)<w.p)) return Math.max(1.5, d-0.4);
+  }
+  return 7;
+}
+
 // ===== LOOP DO JOGO =====
 const relogio = new THREE.Clock();
 let passo = 0;
-camera.position.set(-1,6,17);
 tela.setAnimationLoop(() => {
   const dt = Math.min(relogio.getDelta(), 0.05);
   let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
@@ -245,20 +290,23 @@ tela.setAnimationLoop(() => {
   if(andando){
     const livre = (nx,nz) => Math.abs(nx)<36 && Math.abs(nz)<36 &&
       !paredes.some(w => Math.abs(nx-w.x)<w.l && Math.abs(nz-w.z)<w.p);
-    const nx = ativo.position.x + x*6*dt, nz = ativo.position.z + z*6*dt;
+    // o movimento segue a direção da câmera
+    const mx = x*Math.cos(giro) + z*Math.sin(giro);
+    const mz = -x*Math.sin(giro) + z*Math.cos(giro);
+    const nx = ativo.position.x + mx*6*dt, nz = ativo.position.z + mz*6*dt;
     if(livre(nx, ativo.position.z)) ativo.position.x = nx;
     if(livre(ativo.position.x, nz)) ativo.position.z = nz;
-    ativo.rotation.y = Math.atan2(x,z);
+    virarPara(ativo, Math.atan2(mx,mz), 0.25);
     passo += dt*10;
   }
   const balanco = andando ? Math.sin(passo)*0.6 : 0;
-  for(const p of [yuto,ryzen]){
-    const b = p===ativo ? balanco : 0;
-    p.partes.forEach((parte,i) => parte.rotation.x = (i%3===0 ? b : -b));
-  }
+  yuto.partes.forEach((parte,i) => parte.rotation.x = (i%3===0 ? balanco : -balanco));
   const alvo = ativo.position;
-  camera.position.lerp(new THREE.Vector3(alvo.x, 6, alvo.z+9), 0.08);
-  camera.lookAt(alvo.x, 1.5, alvo.z);
+  if(virar && !andando) virarPara(ativo, giro+Math.PI, 0.3);
+  if(dedoCam===null) virar = false;
+  const d3 = distanciaLivre(alvo), plano = Math.cos(altura)*d3;
+  camera.position.set(alvo.x + Math.sin(giro)*plano, 1.8 + Math.sin(altura)*d3, alvo.z + Math.cos(giro)*plano);
+  camera.lookAt(alvo.x, 1.8, alvo.z);
   tela.render(cena, camera);
 });
 addEventListener('resize', () => {
