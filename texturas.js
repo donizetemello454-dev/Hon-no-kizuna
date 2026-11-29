@@ -50,9 +50,13 @@ export function criarTexturas(THREE){
     g.lineWidth=1.5; for(let i=0;i<90;i++){ const x=R()*t, y=R()*t, r=4+R()*14; g.strokeStyle=R()<.5?'rgba(255,255,255,.22)':'rgba(10,60,90,.2)';
       w((dx,dy)=>{ g.beginPath(); g.arc(x+dx,y+dy,r,0,Math.PI*(.8+R()*.6)); g.stroke(); }); } }, [60,60]);
   // folhagem: massas de folhas claras/escuras (multiplica a cor do modelo)
-  T.folha = tela(THREE, 256, (g,w,t) => { g.fillStyle='#bdbdbd'; g.fillRect(0,0,t,t);
-    pontos(g,w,t,420,['rgba(255,255,255,.35)','rgba(60,60,60,.28)','rgba(235,235,235,.3)'],2,9);
-    pontos(g,w,t,160,['rgba(0,0,0,.22)'],1.5,4); });
+  T.folha = tela(THREE, 256, (g,w,t) => { g.fillStyle='#8c8c8c'; g.fillRect(0,0,t,t);
+    for(let i=0;i<300;i++){ const x=R()*t, y=R()*t, a=R()*6.28, l=16+R()*20, v=150+R()*105|0;
+      g.fillStyle=`rgb(${v},${v},${v})`; g.strokeStyle='rgba(30,30,30,.5)';
+      w((dx,dy) => { g.save(); g.translate(x+dx,y+dy); g.rotate(a); g.beginPath(); g.moveTo(0,0);
+        g.quadraticCurveTo(l*.5,-l*.42,l,0); g.quadraticCurveTo(l*.5,l*.42,0,0); g.fill();
+        g.lineWidth=.8; g.beginPath(); g.moveTo(0,0); g.lineTo(l*.92,0); g.stroke(); g.restore(); }); }
+    pontos(g,w,t,60,['rgba(0,0,0,.28)'],4,10); });
   // casca: sulcos verticais irregulares
   T.casca = tela(THREE, 256, (g,w,t) => { g.fillStyle='#b5a28c'; g.fillRect(0,0,t,t);
     for(let i=0;i<70;i++){ const x=R()*t; g.strokeStyle=R()<.6?'rgba(30,20,12,.5)':'rgba(240,225,200,.3)'; g.lineWidth=1+R()*3;

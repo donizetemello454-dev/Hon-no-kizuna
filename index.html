@@ -13,9 +13,6 @@
   #correr{position:fixed;right:calc(28px + env(safe-area-inset-right));bottom:140px;width:76px;height:76px;border-radius:50%;border:2px solid #fff8;background:#8e2f24;color:#fff;font-size:16px;touch-action:none}
   #correr.ligado{background:#e08a1e}
   #atacar{position:fixed;right:calc(24px + env(safe-area-inset-right));bottom:28px;width:100px;height:100px;border-radius:50%;border:3px solid #fff;background:#b3261e;color:#fff;font-size:18px;touch-action:none}
-  #vida{position:fixed;top:36px;left:50%;transform:translateX(-50%);width:220px;color:#fff;text-align:center;text-shadow:0 1px 3px #000;font-size:14px;pointer-events:none}
-  #vida div{height:12px;background:#0008;border:1px solid #fff;border-radius:6px;overflow:hidden}
-  #barra{display:block;height:100%;width:100%;background:#e53935;transition:width .2s}
   .dano{position:fixed;color:#ffe14d;font-size:28px;font-weight:bold;text-shadow:0 2px 4px #000;pointer-events:none;transform:translate(-50%,-50%);animation:sobe .8s forwards}
   @keyframes sobe{to{margin-top:-60px;opacity:0}}
   #cheia{position:fixed;top:10px;right:10px;padding:10px 14px;border:0;border-radius:8px;background:#0008;color:#fff}
@@ -26,6 +23,8 @@
   #conf{position:fixed;top:10px;right:112px;padding:10px 12px;border:0;border-radius:8px;background:#0008;color:#fff}
   #painel{display:none;position:fixed;top:56px;right:10px;padding:12px;border-radius:8px;background:#000c;color:#fff;font-size:13px;z-index:5}
   #painel input{width:150px}
+  #espada{position:fixed;right:calc(190px + env(safe-area-inset-right));bottom:110px;width:60px;height:60px;border-radius:50%;border:2px solid #b79cff;background:#1b1230;color:#fff;font-size:12px;touch-action:none}
+  #espada.on{background:#5b2fa8;box-shadow:0 0 12px #9b6cff}
   #sombra{position:fixed;right:calc(112px + env(safe-area-inset-right));bottom:110px;width:66px;height:66px;border-radius:50%;border:2px solid #b79cff;color:#fff;font-size:11px;touch-action:none;
     background:linear-gradient(to top,#7b4cd6 var(--c,0%),#241a38 var(--c,0%));opacity:.55}
   #sombra.pronto{opacity:1;box-shadow:0 0 14px #9b6cff}
@@ -45,9 +44,9 @@
 <div id="base"><div id="bola"></div></div>
 <button id="correr">Correr</button>
 <button id="atacar">Atacar</button>
-<div id="vida"><span id="vidaTexto">Boneco: 100 / 100</span><div><i id="barra"></i></div></div>
 <button id="cheia">Tela cheia</button>
 <button id="pular">Pular</button>
+<button id="espada">Espada</button>
 <button id="sombra">Passo<br>Sombrio</button>
 <button id="conf">⚙</button>
 <div id="hp"><i id="hpb"></i></div>
@@ -62,6 +61,7 @@ import { alt, montarMundo } from './mundo.js';
 import { criarTexturas } from './texturas.js';
 import { VENTO, balancar, materialArvore } from './vento.js';
 import { Som } from './som.js';
+import { criarEspada } from './espada.js';
 const TEX = criarTexturas(THREE);
 addEventListener('pointerdown', () => Som.iniciar()); addEventListener('keydown', () => Som.iniciar());
 
@@ -75,6 +75,7 @@ tela.outputColorSpace = THREE.SRGBColorSpace;
 tela.toneMapping = THREE.ACESFilmicToneMapping;
 tela.toneMappingExposure = 1.12;
 tela.shadowMap.enabled = true;
+tela.localClippingEnabled = true;
 tela.shadowMap.type = THREE.PCFSoftShadowMap;
 tela.setSize(innerWidth, innerHeight);
 document.body.appendChild(tela.domElement);
@@ -357,6 +358,12 @@ function criarEsqueleto(p, malha){
       ir(a.braco,'x',0.5); ir(coluna,'x',-0.25*k);
     }
   };
+  // mão direita (ponto de apoio da espada) e pose de invocação: braço esticado à frente
+  const MAO = [0, 0, -0.27];   // ajuste aqui se a mão ficar fora do lugar (posição no osso do antebraço)
+  const ancora = new THREE.Object3D(); ancora.position.set(...MAO); lados[0].antebraco.add(ancora); p.mao = ancora;
+  p.posarInvocar = k => { const a = lados[0], m = THREE.MathUtils.lerp;
+    a.braco.rotation.x = m(a.braco.rotation.x, -1.5, k); a.braco.rotation.y = m(a.braco.rotation.y, 0, k);
+    a.antebraco.rotation.x = m(a.antebraco.rotation.x, -0.05, k); };
   const pele = new THREE.SkinnedMesh(geo, malha.material);
   pele.position.copy(malha.position); pele.quaternion.copy(malha.quaternion);
   pele.scale.copy(malha.scale); pele.frustumCulled = false;
@@ -382,7 +389,7 @@ let ativo = yuto;
 const aviso = document.getElementById('aviso');
 // pulo: botão Pular ou barra de espaço
 function pular(){
-  if(yuto.h>0 || golpe || somb.fase==='entrando' || somb.fase==='saindo') return;
+  if(yuto.h>0 || golpe || espada.invocando || somb.fase==='entrando' || somb.fase==='saindo') return;
   yuto.vh = 7.4; yuto.h = 0.001; Som.tom(200, 380, .12, .05);
 }
 document.getElementById('pular').onpointerdown = e => { e.preventDefault(); pular(); };
@@ -469,42 +476,19 @@ function distanciaLivre(alvo){
   return 7;
 }
 
-// ===== BONECO DE TESTE =====
-const boneco_teste = new THREE.Group(); boneco_teste.position.set(0,0,3); cena.add(boneco_teste);
-const corpoAlvo = new THREE.Group(); boneco_teste.add(corpoAlvo);
-peca(cilindro(0.15,0.2,1.2), 0x6b4a2a, 0,0.6,0, corpoAlvo);
-const tronco = peca(cilindro(0.42,0.36,1), 0xc9a45c, 0,1.55,0, corpoAlvo);
-peca(new THREE.SphereGeometry(0.3,12,10), 0xd8bd7d, 0,2.35,0, corpoAlvo);
-peca(caixa(1.4,0.16,0.16), 0x6b4a2a, 0,1.8,0, corpoAlvo);
-peca(new THREE.TorusGeometry(0.2,0.05,8,16), 0xb3261e, 0,1.55,0.42, corpoAlvo);
-const barreiraAlvo = {x:0, z:3, l:0.75, p:0.75, h:0}; paredes.push(barreiraAlvo);
-let vidaAlvo = 100, tremor = 0, caido = 0;
-function mostrarVida(){
-  document.getElementById('vidaTexto').textContent = 'Boneco: '+vidaAlvo+' / 100';
-  document.getElementById('barra').style.width = vidaAlvo+'%';
-}
-function acertar(dano){
-  vidaAlvo = Math.max(0, vidaAlvo-dano); tremor = 0.3; mostrarVida();
-  tronco.material.emissive.set(0x882200);
-  const p = boneco_teste.position.clone().setY(2.6).project(camera);
-  const n = document.createElement('div'); n.className = 'dano'; n.textContent = '-'+dano;
-  n.style.left = (p.x+1)/2*innerWidth+'px'; n.style.top = (1-p.y)/2*innerHeight+'px';
-  document.body.appendChild(n); setTimeout(() => n.remove(), 800);
-  if(vidaAlvo===0) caido = 3; // volta depois de 3 segundos
-}
-
 // ===== GOLPES =====
 let golpe = null, proximo = false, combo = 0, folga = 0;
 const dano = [10,10,20], duracao = [0.36,0.36,0.55];
-function distanciaAlvo(){
-  return Math.hypot(boneco_teste.position.x-ativo.position.x, boneco_teste.position.z-ativo.position.z);
-}
+function inimigoPerto(r){ let m = null, md = r;
+  for(const e of mundo.inimigos){ if(e.morto>0) continue; const d = Math.hypot(e.x-ativo.position.x, e.z-ativo.position.z); if(d<md){ md = d; m = e; } }
+  return m; }
 function atacar(){
+  if(espada.invocando) return;
   if(golpe){ proximo = true; return; }
   if(travado){ travado=false; if(dedo===null) soltar(); }
-  golpe = {n:combo, t:0, acertou:false}; Som.golpe();
-  if(vidaAlvo>0 && distanciaAlvo()<3) // mira no boneco quando está perto
-    ativo.rotation.y = Math.atan2(boneco_teste.position.x-ativo.position.x, boneco_teste.position.z-ativo.position.z);
+  golpe = {n:combo, t:0, acertou:false}; Som.golpe(combo, espada.armada);
+  const alvoPerto = inimigoPerto(3.2); // mira no inimigo mais próximo
+  if(alvoPerto) ativo.rotation.y = Math.atan2(alvoPerto.x-ativo.position.x, alvoPerto.z-ativo.position.z);
 }
 document.getElementById('atacar').onpointerdown = atacar;
 addEventListener('keydown', e => { if(e.key.toLowerCase()==='j' && !e.repeat) atacar(); });
@@ -513,10 +497,8 @@ function atualizarLuta(dt){
     golpe.t += dt/duracao[golpe.n];
     if(!golpe.acertou && golpe.t>=0.5){
       golpe.acertou = true;
-      const dx = boneco_teste.position.x-ativo.position.x, dz = boneco_teste.position.z-ativo.position.z;
-      const frente = (dx*Math.sin(ativo.rotation.y) + dz*Math.cos(ativo.rotation.y)) / (Math.hypot(dx,dz)||1);
-      if(vidaAlvo>0 && distanciaAlvo()<2.2 && frente>0.5) acertar(dano[golpe.n]);
-      mundo.golpe(ativo.position, ativo.rotation.y, dano[golpe.n]);
+      const r = mundo.golpe(ativo.position, ativo.rotation.y, dano[golpe.n]*(espada.armada ? 2.2 : 1));
+      if(r) Som.impacto(r===2);
     }
     if(ativo.golpear) ativo.golpear(golpe.n, Math.min(golpe.t,1));
     if(golpe.t>=1){
@@ -524,11 +506,6 @@ function atualizarLuta(dt){
       if(proximo){ proximo = false; atacar(); }
     }
   } else if((folga -= dt)<0) combo = 0;
-  tremor = Math.max(0, tremor-dt);
-  if(tremor===0) tronco.material.emissive.set(0x000000);
-  corpoAlvo.rotation.z = Math.sin(tremor*45)*tremor*0.5;
-  corpoAlvo.rotation.x += ((caido>0 ? -1.45 : 0) - corpoAlvo.rotation.x) * Math.min(1,dt*8);
-  if(caido>0 && (caido-=dt)<=0){ vidaAlvo = 100; mostrarVida(); }
 }
 
 // ===== MUNDO ABERTO =====
@@ -538,6 +515,10 @@ function ferir(n){ Som.ferido(); hp -= n; hpb.style.width = Math.max(0,hp)+'%';
   if(hp<=0){ hp = 100; hpb.style.width='100%'; ativo.position.set(0,0,8); } }
 const mundo = montarMundo({THREE, cena, camera, sol, paredes, por, chao, ferir, balancar, T:TEX});
 cena.add(sol.target);
+const espada = criarEspada({cena, yuto, Som});
+const btnE = document.getElementById('espada');
+btnE.onpointerdown = e => { e.preventDefault(); if(somb.fase==='entrando'||somb.fase==='saindo'||golpe) return; espada.alternar(); };
+addEventListener('keydown', e => { if(e.key.toLowerCase()==='q' && !e.repeat) btnE.onpointerdown(e); });
 
 // ===== PASSO SOMBRIO (poder do Yuto) =====
 // Barra carrega -> aperta o botão -> escolhe um ponto no chão até 15 m -> entra na própria sombra e sai na escolhida.
@@ -584,7 +565,7 @@ function confirmarSombra(){
   anelAlcance.visible = false; ondaEm(somb.origem.x, somb.origem.z); Som.sombra(); golpe = null;
 }
 function botaoSombra(){
-  if(ativo!==yuto) return;
+  if(ativo!==yuto || espada.invocando) return;
   if(somb.fase==='pronto'){ somb.fase = 'mira'; somb.alvo = null; alcance(); anelAlcance.visible = true; aviso.textContent = 'Toque no chão (até 15 m) para sair da sombra.'; }
   else if(somb.fase==='mira') cancelarMira();
 }
@@ -625,7 +606,7 @@ tela.setAnimationLoop(() => {
   let x = jx + ((teclas.d||teclas.arrowright)?1:0) - ((teclas.a||teclas.arrowleft)?1:0);
   let z = jz + ((teclas.s||teclas.arrowdown)?1:0) - ((teclas.w||teclas.arrowup)?1:0);
   const d = Math.hypot(x,z); if(d>1){x/=d; z/=d;}
-  const entrada = d>0.08 && !golpe && !(ativo===yuto && (somb.fase==='entrando'||somb.fase==='saindo'));
+  const entrada = d>0.08 && !golpe && !espada.invocando && !(ativo===yuto && (somb.fase==='entrando'||somb.fase==='saindo'));
   segurando = (dedo!==null && jz<-0.85 && Math.abs(jx)<0.45) ? segurando+dt : 0;
   if(segurando>1) travado = true;
   const correndo = entrada && (travado || corridaLigada);
@@ -674,6 +655,8 @@ tela.setAnimationLoop(() => {
   Som.atualizar(dt, VENTO.uF.value, aguaPerto, ativo.position.y);
   mundo.atualizar(dt, ativo);
   atualizarLuta(dt);
+  espada.atualizar(dt, golpe);
+  btnE.textContent = espada.armada ? 'Guardar' : 'Espada'; btnE.classList.toggle('on', espada.armada || espada.invocando);
   const alvo = ativo.position;
   if(virar && !andando && !golpe) virarPara(ativo, giro+Math.PI, 0.3);
   if(dedoCam===null) virar = false;

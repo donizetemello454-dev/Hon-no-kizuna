@@ -261,11 +261,11 @@ export function montarMundo(C){
   }
   // golpe do jogador: atinge inimigos à frente
   function golpe(pos, rot, dano){
-    let acertou = false;
+    let acertou = 0;
     for(const e of inimigos){ if(e.morto>0) continue;
       const dx=e.x-pos.x, dz=e.z-pos.z, d=Math.hypot(dx,dz);
       if(d<2.6 && (dx*Math.sin(rot)+dz*Math.cos(rot))/(d||1)>.4){
-        e.vida -= dano; e.estado='caça'; acertou = true; e.x += dx/(d||1)*.8; e.z += dz/(d||1)*.8;
+        e.vida -= dano; e.estado='caça'; acertou = Math.max(acertou, e.vida<=0 ? 2 : 1); e.x += dx/(d||1)*.8; e.z += dz/(d||1)*.8;
         if(e.vida<=0) e.morto = .01;
       } }
     return acertou;
